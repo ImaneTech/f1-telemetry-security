@@ -1,0 +1,16 @@
+[theme]
+base = "dark"
+primaryColor = "#E10600"
+backgroundColor = "#0A0A0A"
+secondaryBackgroundColor = "#1C1C1C"
+textColor = "#F5F5F5"
+borderColor = "#2A2A2A"
+linkColor = "#E10600"
+font = "'Titillium Web':https://fonts.googleapis.com/css2?family=Titillium+Web:wght@300;400;600;700;900&display=swap"
+headingFont = "'Orbitron':https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;900&display=swap"
+baseRadius = "12px"
+showWidgetBorder = true
+
+greenColor = "#00E676"
+redColor = "#E10600"
+grayColor = "#8A8A8A"
