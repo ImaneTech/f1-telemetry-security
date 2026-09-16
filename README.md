@@ -46,6 +46,10 @@ spoofer.py            (Skeleton) Replay, field-modification, and full
                       listener (e.g. this project's own dashboard, run
                       against parser.py once implemented).
 
+capture_packets.py   (Skeleton) Captures raw UDP packets to a pickle file
+                      and loads them back as list[bytes], ready for
+                      spoofer.py's replay_attack.
+
 dashboard.py           Streamlit dashboard. Only depends on
                       get_latest_telemetry() -> TelemetryData -- doesn't
                       care whether that data is mocked or real.

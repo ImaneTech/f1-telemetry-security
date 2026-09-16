@@ -2,8 +2,10 @@ import socket
 import struct
 import time
 
-UDP_IP = "127.0.0.1"
-UDP_PORT = 20777
+from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
+
+UDP_IP = DEFAULT_UDP_HOST
+UDP_PORT = DEFAULT_UDP_PORT
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 

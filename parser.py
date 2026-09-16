@@ -24,6 +24,7 @@ header tells you which struct follows and therefore which parser to call.
 
 from __future__ import annotations
 
+from config import DEFAULT_UDP_PORT
 from telemetry_types import TelemetryData
 
 # EA F1 UDP packet IDs (from the header's m_packet_id field). Confirm against
@@ -40,8 +41,6 @@ PACKET_ID_FINAL_CLASSIFICATION = 8
 PACKET_ID_LOBBY_INFO = 9
 PACKET_ID_CAR_DAMAGE = 10
 PACKET_ID_SESSION_HISTORY = 11
-
-DEFAULT_UDP_PORT = 20777
 
 
 def parse_packet_header(raw_bytes: bytes) -> dict:
