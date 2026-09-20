@@ -20,7 +20,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from mock_data import get_latest_telemetry
+from parser import get_latest_telemetry
 from telemetry_types import TelemetryData
 
 HISTORY_LEN = 40
