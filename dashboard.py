@@ -3,10 +3,9 @@
 Renders live-updating F1 car telemetry (speed, throttle, brake, DRS, gear,
 RPM, tyre temperatures, lap timing) in a pit-wall / broadcast-graphics style.
 
-Data currently comes from `mock_data.get_latest_telemetry()`, a simulated
-UDP-style data source. Swapping in real EA F1 telemetry later only requires
-pointing `get_latest_telemetry` at a real UDP parser with the same return
-shape (`telemetry_types.TelemetryData`) -- nothing below needs to change.
+Data comes from `parser.get_latest_telemetry()`, a real UDP listener
+decoding EA F1 Car Telemetry packets. An attack control panel lets the
+three spoofer.py attacks be triggered live against this same dashboard.
 
 All iconography is hand-authored inline SVG (generic line-icon shapes) --
 no official F1, team, or third-party logos/trademarks are used anywhere.
@@ -14,13 +13,17 @@ no official F1, team, or third-party logos/trademarks are used anywhere.
 
 from __future__ import annotations
 
+import socket
+import time
 from collections import deque
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
+from fake_sender import build_full_packet
 from parser import get_latest_telemetry
+from spoofer import field_modification_attack, full_injection_attack, replay_attack
 from telemetry_types import TelemetryData
 
 HISTORY_LEN = 40
@@ -37,6 +40,9 @@ BRAND_GREEN = "#00D46A"
 DRS_GREEN = "#00E676"
 COLD_CYAN = "#22D3EE"
 HOT_ORANGE = "#FF9800"
+
+TARGET_HOST = "127.0.0.1"
+TARGET_PORT = 20777
 
 st.set_page_config(
     page_title="F1 Telemetry Security Research",
@@ -125,8 +131,8 @@ def inject_custom_css() -> None:
 
     Custom CSS is used here (rather than config.toml alone) because the brief
     calls for effects config.toml can't express: DRS glow/pulse, header
-    shimmer, hover lift, count/flash animations, car-layout tyre tiles, and
-    hand-drawn iconography.
+    shimmer, hover lift, count/flash animations, car-layout tyre tiles,
+    hand-drawn iconography, and the attack panel / event log.
     """
     st.markdown(
         """
@@ -458,6 +464,30 @@ def inject_custom_css() -> None:
             font-weight: 700;
             animation: valueSnap 0.5s ease-out;
         }
+
+        /* Attack control panel */
+        .attack-panel {
+            background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%);
+            border: 1px solid #333;
+            border-radius: 12px;
+            padding: 22px;
+            margin-bottom: 26px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        }
+        .event-log {
+            font-family: 'Titillium Web', sans-serif;
+            font-size: 0.8rem;
+            color: #8A8A8A;
+            max-height: 160px;
+            overflow-y: auto;
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid #333;
+        }
+        .event-log .entry {
+            padding: 4px 0;
+            color: #E10600;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -641,15 +671,69 @@ def render_tyres(telemetry: TelemetryData) -> None:
         )
 
 
+def log_event(message: str) -> None:
+    timestamp = time.strftime("%H:%M:%S")
+    st.session_state.attack_log.insert(0, f"[{timestamp}] {message}")
+    st.session_state.attack_log = st.session_state.attack_log[:10]  # keep last 10
+
+
+def render_attack_panel() -> None:
+    """Trigger the three spoofer.py attacks live against this dashboard."""
+    st.markdown('<div class="attack-panel">', unsafe_allow_html=True)
+    st.markdown('<div class="section-label">Attack control panel</div>', unsafe_allow_html=True)
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        if st.button("Replay attack", width="stretch"):
+            captured = [
+                build_full_packet(t=3.0, frame_id=9000),
+                build_full_packet(t=3.3, frame_id=9001),
+                build_full_packet(t=3.6, frame_id=9002),
+            ]
+            replay_attack(captured, TARGET_HOST, TARGET_PORT)
+            log_event("Replay attack: resent 3 stale packets")
+
+    with col2:
+        if st.button("Spoof DRS open", width="stretch"):
+            base_packet = build_full_packet(t=0.0, frame_id=9100)
+            spoofed = field_modification_attack(base_packet, "drs", True)
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.sendto(spoofed, (TARGET_HOST, TARGET_PORT))
+            log_event("Field modification: forced DRS OPEN via single-byte tamper")
+
+    with col3:
+        if st.button("Full injection", width="stretch"):
+            fake_data = TelemetryData(
+                speed=349.0, rpm=15000, gear=8, drs_status="OPEN",
+                throttle=100.0, brake=0.0,
+                tyre_temp_fl=140.0, tyre_temp_fr=140.0,
+                tyre_temp_rl=140.0, tyre_temp_rr=140.0,
+            )
+            full_injection_attack(TARGET_HOST, TARGET_PORT, fake_data)
+            log_event("Full injection: sent fully synthetic packet (349 km/h, DRS open, 140C tyres)")
+
+    if st.session_state.attack_log:
+        log_html = "".join(f'<div class="entry">{e}</div>' for e in st.session_state.attack_log)
+        st.markdown(f'<div class="event-log">{log_html}</div>', unsafe_allow_html=True)
+
+    st.markdown('</div>', unsafe_allow_html=True)
+
+
 if "speed_history" not in st.session_state:
     st.session_state.speed_history = deque(maxlen=HISTORY_LEN)
     st.session_state.throttle_history = deque(maxlen=HISTORY_LEN)
     st.session_state.brake_history = deque(maxlen=HISTORY_LEN)
 
+if "attack_log" not in st.session_state:
+    st.session_state.attack_log = []
+
 
 @st.fragment(run_every="1s")
 def live_dashboard() -> None:
     telemetry = get_latest_telemetry()
+
+    render_attack_panel()
 
     st.session_state.speed_history.append(telemetry.speed)
     st.session_state.throttle_history.append(telemetry.throttle)
