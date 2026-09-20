@@ -2,7 +2,7 @@
 captured packet involved) and send it to the dashboard, to demonstrate
 that convincing telemetry can be forged with no prior traffic observation.
 
-Not a pytest test -- run directly: `python test_full_injection.py`
+Not a pytest test -- run directly: `python demos/test_full_injection.py`
 """
 
 import sys

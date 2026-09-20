@@ -2,7 +2,7 @@
 DRS open, and send it to the dashboard's listening port.
 
 Not a pytest test -- run directly to visually confirm the spoofing attack
-on the live dashboard: `python test_spoof_drs.py`.
+on the live dashboard: `python demos/test_spoof_drs.py`.
 """
 
 import socket

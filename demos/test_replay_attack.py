@@ -2,7 +2,7 @@
 zone), then replay them later against the dashboard, to demonstrate that
 stale/out-of-context packets are accepted identically to live ones.
 
-Not a pytest test -- run directly: `python test_replay_attack.py`
+Not a pytest test -- run directly: `python demos/test_replay_attack.py`
 """
 
 import sys

@@ -62,7 +62,7 @@ target, sending crafted packets directly to the dashboard's listening port
 
 ## Additional Robustness Test
 
-In addition to the three spoofing attacks above, a flood test was conducted to assess the dashboard's behavior under high packet volume with no pacing (`demos/test_flood_dos.py`). This is not a spoofing/authentication-bypass technique -- it tests robustness rather than data integrity.
+In addition to the three spoofing attacks above, a flood test was conducted to assess the dashboard's behavior under high packet volume with no pacing (`demos/test_flood_dos.py`). This is not a spoofing/authentication-bypass technique -- it tests availability/robustness under load rather than data integrity, so it doesn't fit the Findings table's Attack Type / Description / Result / Severity / Mitigation columns above and is written up separately below, using the same Methodology / Result / Severity / Mitigation structure as each table row for direct comparability.
 
 **Methodology:** Correctly-structured Car Telemetry packets were sent to the dashboard's listening port continuously for 5 seconds, with no delay between sends (as fast as the sending process could manage), and the dashboard's responsiveness was observed during the flood.
 

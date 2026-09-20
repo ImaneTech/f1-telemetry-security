@@ -10,25 +10,17 @@ into a receiving application.
 
 ## Project Status
 
-Current state:
-
-- ✅ Live dashboard (`dashboard.py`) rendering telemetry in an F1-themed HUD,
-  fed by a real UDP listener (`parser.py`).
-- ✅ Shared telemetry schema (`telemetry_types.py`) that both the mock data
-  generator and the real parser produce, so the dashboard doesn't need to
-  change when the data source does.
-- ✅ Basic raw UDP send/receive pipeline prototyped (`fake_sender.py`,
-  `test_listener.py`) to confirm sockets work end to end on this machine.
-- ✅ Real UDP packet parsing (`parser.py`) -- header, Car Telemetry, Lap
-  Data, and Car Status packets fully implemented.
-- ✅ Spoofing / injection attacks (`spoofer.py`) -- replay, field
-  modification, and full injection attacks fully implemented.
-- ✅ Dashboard includes an interactive attack control panel with a live
-  event log, alongside the live telemetry display, letting all three
-  attacks be triggered directly from the UI.
-- ✅ Vulnerability write-up (`VULNERABILITIES.md`) -- three documented
-  findings (field modification, replay, full injection) with screenshot
-  evidence.
+| Component | Status | Notes |
+|---|---|---|
+| Live dashboard (`dashboard.py`) | Complete | Renders telemetry in an F1-themed HUD, fed by a real UDP listener (`parser.py`) |
+| Shared telemetry schema (`telemetry_types.py`) | Complete | The one interface both the mock data generator and the real parser produce, so the dashboard doesn't need to change when the data source does |
+| Raw UDP send/receive pipeline (`fake_sender.py`, `test_listener.py`) | Complete | Confirms sockets work end to end on this machine; also supplies packet-building helpers reused by the attack demos and test suite |
+| UDP packet parsing (`parser.py`) | Complete | Header, Car Telemetry, Lap Data, and Car Status packets fully implemented |
+| Spoofing / injection attacks (`spoofer.py`) | Complete | Replay, field modification, and full injection attacks fully implemented |
+| Attack control panel (`dashboard.py`) | Complete | Interactive panel with a live event log, letting all three attacks be triggered directly from the UI |
+| Automated test suite (`tests/`) | Complete | Real assertions covering `parser.py` and `spoofer.py`, no skips |
+| Vulnerability write-up (`VULNERABILITIES.md`) | Complete | Three documented findings (field modification, replay, full injection) plus a robustness/flood test, with screenshot evidence |
+| Packet capture utility | Not started | Removed as an unimplemented skeleton; not required by any of the three implemented attacks |
 
 ## Architecture
 
@@ -50,25 +42,23 @@ spoofer.py            Replay, field-modification, and full injection
                       attacks against a receiving telemetry listener (e.g.
                       this project's own dashboard, via parser.py).
 
-capture_packets.py   (Skeleton) Captures raw UDP packets to a pickle file
-                      and loads them back as list[bytes], ready for
-                      spoofer.py's replay_attack.
-
 dashboard.py           Streamlit dashboard. Depends on
                       get_latest_telemetry() -> TelemetryData for its live
                       telemetry display, and on spoofer.py's three attack
                       functions for its interactive attack control panel.
 
 fake_sender.py /      Early, standalone UDP send/receive smoke test, plus
-test_listener.py      packet-building helpers reused by the attack demos.
+test_listener.py      packet-building helpers reused by the attack demos
+                      and the test suite.
 
 demos/                Minimal, scriptable reference examples for each
                       spoofer.py attack (test_spoof_drs.py,
-                      test_replay_attack.py, test_full_injection.py),
+                      test_replay_attack.py, test_full_injection.py) plus
+                      a flood/robustness test (test_flood_dos.py), each
                       run individually against a live dashboard instance.
 
-tests/                pytest suite (currently skeletons pending fixture
-                      data for parser.py / spoofer.py).
+tests/                pytest suite with real assertions covering
+                      parser.py and spoofer.py.
 ```
 
 `f1-24-telemetry-application/` in this repo is a third-party reference F1
@@ -120,17 +110,23 @@ See [`VULNERABILITIES.md`](VULNERABILITIES.md) for findings from exercising
 
 ## Demo
 
-Planned: a recorded/live demo showing the dashboard displaying real
-telemetry, then a spoofing attack (`spoofer.py`) overriding fields such as
-DRS status live on screen, with no changes needed on the dashboard side to
-"trust" the injected data.
+The dashboard's [attack control panel](#attack-control-panel) is the live
+demonstration surface: it triggers all three `spoofer.py` attacks directly
+against the running dashboard and logs each action with a timestamp,
+showing the injected data override the live telemetry display in real time,
+with no changes required on the dashboard side to "trust" the forged
+packets.
+
+See [`VULNERABILITIES.md`](VULNERABILITIES.md) for screenshot evidence from
+each attack, captured this way. A recorded video walkthrough is not yet
+available.
 
 ## Mitigations & Recommendations
 
-To be written alongside `VULNERABILITIES.md` once findings are in --
-expect discussion of authentication (e.g. HMAC-signed packets), source
-validation (only accept packets from the expected game process/host), and
-anomaly detection (e.g. flagging physically implausible telemetry jumps).
+See the Recommendations section of [`VULNERABILITIES.md`](VULNERABILITIES.md)
+for the full write-up: packet authentication (HMAC-signed packets),
+source/host allowlisting, timestamp/nonce validation, and physical
+plausibility checks on incoming values.
 
 ## Disclaimer
 
