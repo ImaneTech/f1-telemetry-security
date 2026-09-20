@@ -5,6 +5,11 @@ that convincing telemetry can be forged with no prior traffic observation.
 Not a pytest test -- run directly: `python test_full_injection.py`
 """
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from spoofer import full_injection_attack
 from telemetry_types import TelemetryData
 

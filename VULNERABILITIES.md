@@ -60,6 +60,18 @@ target, sending crafted packets directly to the dashboard's listening port
 
 *The dashboard displays entirely fabricated, physically implausible values (349 km/h, DRS open, 140°C tyre temperatures) constructed from scratch with no real packet ever observed, confirming no authentication or plausibility checking exists.*
 
+## Additional Robustness Test
+
+In addition to the three spoofing attacks above, a flood test was conducted to assess the dashboard's behavior under high packet volume with no pacing (`demos/test_flood_dos.py`). This is not a spoofing/authentication-bypass technique -- it tests robustness rather than data integrity.
+
+**Methodology:** Correctly-structured Car Telemetry packets were sent to the dashboard's listening port continuously for 5 seconds, with no delay between sends (as fast as the sending process could manage), and the dashboard's responsiveness was observed during the flood.
+
+**Result:** ~32,300 packets/sec were sent over 5 seconds (161,581 packets total) with no pacing between sends. The dashboard remained fully responsive throughout the flood: telemetry values continued updating smoothly and coherently (visible as multiple complete, uninterrupted sine-wave cycles on the speed and throttle/brake charts), with no observable lag, freezing, or crash. The background listener thread's lock-protected shared state (see `parser.py`'s `_listener_lock`) appears to isolate the UI rendering fragment from flood-induced load on the socket receive loop.
+
+**Severity:** Low. The dashboard demonstrated good robustness against a simple unpaced flood at this volume; no denial-of-service was achieved under these test conditions.
+
+**Suggested Mitigation:** Rate limiting on the receiving application's UDP listener; running packet reception and UI rendering in separate processes rather than a single-threaded/GIL-bound setup, so a flood on the network thread cannot block the interface.
+
 ## Risk Assessment
 
 The three attacks demonstrated here share a common root cause — the

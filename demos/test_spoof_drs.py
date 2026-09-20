@@ -6,7 +6,11 @@ on the live dashboard: `python test_spoof_drs.py`.
 """
 
 import socket
+import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fake_sender import build_full_packet
 from spoofer import field_modification_attack

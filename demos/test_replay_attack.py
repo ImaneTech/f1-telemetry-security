@@ -5,7 +5,11 @@ stale/out-of-context packets are accepted identically to live ones.
 Not a pytest test -- run directly: `python test_replay_attack.py`
 """
 
+import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fake_sender import build_full_packet
 from spoofer import replay_attack
