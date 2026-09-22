@@ -13,6 +13,7 @@ no official F1, team, or third-party logos/trademarks are used anywhere.
 
 from __future__ import annotations
 
+import math
 import socket
 import time
 from collections import deque
@@ -21,6 +22,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from config import ASSUMED_TRACK_LENGTH_M
 from fake_sender import build_full_packet
 from parser import get_latest_telemetry
 from spoofer import field_modification_attack, full_injection_attack, replay_attack
@@ -57,7 +59,7 @@ st.set_page_config(
 # ---------------------------------------------------------------------------
 
 _ICON_SPEED = """
-<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M4 18a8 8 0 1 1 16 0"/>
   <path d="M12 18l4-6"/>
@@ -66,14 +68,14 @@ _ICON_SPEED = """
 """
 
 _ICON_RPM = """
-<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M3 12h4l2 7 4-14 2 7h6"/>
 </svg>
 """
 
 _ICON_GEAR = """
-<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <circle cx="12" cy="12" r="3"/>
   <path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>
@@ -81,7 +83,7 @@ _ICON_GEAR = """
 """
 
 _ICON_DRS = """
-<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M3 9h11a3 3 0 1 0-3-3"/>
   <path d="M3 15h15a3 3 0 1 1-3 3"/>
@@ -109,21 +111,95 @@ _ICON_FLAG = """
 </svg>
 """
 
-_ICON_CAR = """
-<svg viewBox="0 0 48 200" width="34" fill="none" stroke="currentColor" stroke-width="2.5">
-  <path d="M24 4 C14 4 8 16 8 32 L8 168 C8 184 14 196 24 196 C34 196 40 184 40 168 L40 32 C40 16 34 4 24 4 Z"/>
-  <rect x="13" y="30" width="22" height="20" rx="4"/>
-  <rect x="13" y="150" width="22" height="20" rx="4"/>
-  <line x1="24" y1="54" x2="24" y2="146" stroke-dasharray="3 6"/>
-</svg>
-"""
+# ---------------------------------------------------------------------------
+# Track position map -- an original, abstract closed-loop circuit shape (not
+# tracing any real named F1 circuit), plus a precomputed lookup table used to
+# place the position marker. The same parametric point function drives both
+# the drawn path and the lookup table, so the marker always sits exactly on
+# the line.
+#
+# Server-rendered markdown (st.markdown) can't run JS, and SVG's
+# <animateMotion> isn't guaranteed to re-trigger cleanly on every
+# st.fragment rerun -- so position lookup is precomputed once, in Python,
+# rather than left to the browser.
+# ---------------------------------------------------------------------------
 
-_CIRCUIT_OUTLINE = """
-<svg viewBox="0 0 400 130" preserveAspectRatio="none" width="100%" height="100%"
-     fill="none" stroke="currentColor" stroke-width="3">
-  <path d="M8 100 C 55 25, 110 20, 150 55 S 235 115, 280 70 S 360 15, 392 45"/>
-</svg>
-"""
+_TRACK_VIEWBOX_W = 460
+_TRACK_VIEWBOX_H = 200
+_TRACK_CENTER = (230.0, 100.0)
+_TRACK_BASE_RADIUS = 95.0
+_TRACK_ASPECT = 0.46  # flattened further to stay compact in a ~22%-width column
+# (harmonic multiple, amplitude, phase) -- layered sine perturbations of a
+# base circle radius. The low-frequency term makes two long "straights"
+# opposite each other; the higher-frequency terms add corner/chicane-like
+# kinks, without tracing any real circuit's layout.
+_TRACK_HARMONICS = [(2, 28.0, 0.4), (5, 14.0, 1.7), (3, 10.0, 3.2)]
+_TRACK_SAMPLE_COUNT = 720  # angular resolution of the marker lookup table
+_TRACK_DRAW_POINTS = 180  # points used to draw the outline (visual only)
+
+
+def _track_point(theta: float) -> tuple[float, float]:
+    """One (x, y) point on the track loop at parametric angle theta."""
+    radius = _TRACK_BASE_RADIUS
+    for harmonic, amplitude, phase in _TRACK_HARMONICS:
+        radius += amplitude * math.sin(harmonic * theta + phase)
+    cx, cy = _TRACK_CENTER
+    x = cx + radius * math.cos(theta)
+    y = cy + radius * math.sin(theta) * _TRACK_ASPECT
+    return x, y
+
+
+def _build_track_lookup() -> list[tuple[float, float, float]]:
+    """Precompute (cumulative_fraction, x, y) samples around the loop,
+    spaced evenly by arc length (not by raw angle) so a lap_distance
+    fraction maps to a visually constant speed around the track."""
+    raw_points = [
+        _track_point(2 * math.pi * i / _TRACK_SAMPLE_COUNT)
+        for i in range(_TRACK_SAMPLE_COUNT)
+    ]
+    raw_points.append(raw_points[0])  # close the loop
+
+    seg_lengths = [
+        math.hypot(x1 - x0, y1 - y0)
+        for (x0, y0), (x1, y1) in zip(raw_points, raw_points[1:])
+    ]
+    total_length = sum(seg_lengths)
+
+    lookup: list[tuple[float, float, float]] = []
+    cumulative = 0.0
+    for (x, y), seg_len in zip(raw_points, seg_lengths):
+        lookup.append((cumulative / total_length, x, y))
+        cumulative += seg_len
+    return lookup
+
+
+_TRACK_LOOKUP = _build_track_lookup()
+
+
+def _track_marker_position(fraction: float) -> tuple[float, float]:
+    """Map a lap-progress fraction (wrapped to 0.0-1.0) to the nearest
+    precomputed (x, y) sample on the track loop."""
+    fraction = fraction % 1.0
+    lo, hi = 0, len(_TRACK_LOOKUP) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if _TRACK_LOOKUP[mid][0] < fraction:
+            lo = mid + 1
+        else:
+            hi = mid
+    _, x, y = _TRACK_LOOKUP[lo]
+    return x, y
+
+
+def _track_outline_path() -> str:
+    """SVG path 'd' string for the closed-loop track outline, sampled from
+    the same _track_point function that drives the marker lookup table."""
+    points = [
+        _track_point(2 * math.pi * i / _TRACK_DRAW_POINTS)
+        for i in range(_TRACK_DRAW_POINTS)
+    ]
+    tail = " ".join(f"L {x:.1f} {y:.1f}" for x, y in points[1:])
+    return f"M {points[0][0]:.1f} {points[0][1]:.1f} {tail} Z"
 
 
 def inject_custom_css() -> None:
@@ -147,7 +223,15 @@ def inject_custom_css() -> None:
 
         div[data-testid="stMainBlockContainer"] {
             max-width: 100%;
-            padding: 1.5rem 2.5rem 2rem;
+            padding: 0.8rem 2rem 1rem;
+        }
+
+        /* Streamlit inserts its own ~1rem gap between top-level elements
+           (and between column children) on top of any margin set on our own
+           inner divs below -- tighten that shared gap too, or the explicit
+           section margin-bottom reductions below are only half the story. */
+        div[data-testid="stVerticalBlock"] {
+            gap: 0.5rem;
         }
 
         @keyframes fadeInDown {
@@ -182,9 +266,9 @@ def inject_custom_css() -> None:
             background: linear-gradient(180deg, #1C1C1C 0%, #0A0A0A 100%);
             border-bottom: 3px solid #E10600;
             border-radius: 10px;
-            padding: 20px 26px;
-            margin-bottom: 26px;
-            box-shadow: 0 10px 26px -8px rgba(225, 6, 0, 0.45), 0 4px 20px rgba(0, 0, 0, 0.5);
+            padding: 12px 26px;
+            margin-bottom: 14px;
+            box-shadow: 0 5px 13px -6px rgba(225, 6, 0, 0.35), 0 2px 10px rgba(0, 0, 0, 0.35);
             animation: fadeInDown 0.7s ease-out;
         }
         .f1-header::before {
@@ -209,8 +293,8 @@ def inject_custom_css() -> None:
         .f1-header h1 {
             font-family: 'Orbitron', sans-serif;
             font-weight: 900;
-            font-size: 1.55rem;
-            letter-spacing: 2.5px;
+            font-size: 1.3rem;
+            letter-spacing: 2px;
             color: #F5F5F5;
             margin: 0;
         }
@@ -219,9 +303,9 @@ def inject_custom_css() -> None:
             position: relative;
             font-family: 'Titillium Web', sans-serif;
             color: #8A8A8A;
-            margin: 6px 0 0 0;
+            margin: 3px 0 0 0;
             letter-spacing: 1px;
-            font-size: 0.85rem;
+            font-size: 0.78rem;
         }
         .live-indicator {
             display: flex;
@@ -242,107 +326,97 @@ def inject_custom_css() -> None:
             animation: livePulse 1.4s ease-in-out infinite;
         }
 
-        /* Session info strip */
-        .session-strip {
-            position: relative;
-            overflow: hidden;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 30px;
-            background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%);
-            border: 1px solid #333;
-            border-radius: 10px;
-            padding: 16px 22px;
-            margin-bottom: 26px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        /* Control bar -- session info + attack triggers merged into one card */
+        .st-key-control_bar_card {
+            background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%) !important;
+            border: 1px solid #2A2A2A !important;
+            border-radius: 10px !important;
+            padding: 10px 20px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
             animation: fadeIn 0.8s ease-out;
         }
-        .session-strip .circuit-bg {
-            position: absolute;
-            right: -10px;
-            top: 50%;
-            transform: translateY(-50%);
-            width: 260px;
-            height: 90px;
-            color: #F5F5F5;
-            opacity: 0.06;
-            pointer-events: none;
+        .control-bar-info {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 22px;
+            height: 100%;
         }
-        .session-strip .item { position: relative; display: flex; flex-direction: column; }
-        .session-strip .label {
+        .control-bar-info .item { display: flex; flex-direction: column; }
+        .control-bar-info .label {
             font-family: 'Titillium Web', sans-serif;
-            font-size: 0.68rem;
+            font-size: 0.62rem;
             color: #8A8A8A;
             text-transform: uppercase;
-            letter-spacing: 2px;
+            letter-spacing: 1.6px;
         }
-        .session-strip .value {
+        .control-bar-info .value {
             font-family: 'Rajdhani', sans-serif;
-            font-size: 1.15rem;
+            font-size: 1rem;
             font-weight: 700;
             color: #F5F5F5;
             animation: valueSnap 0.5s ease-out;
         }
-        .session-strip .value.accent { color: #E10600; }
+        .control-bar-info .value.accent { color: #E10600; }
 
-        /* KPI stat cards */
+        /* KPI stat cards -- compact 2x2 "cockpit HUD" grid, not sparse tiles */
         .kpi-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 20px;
-            margin-bottom: 26px;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-top: 10px;
         }
-        @media (max-width: 900px) {
-            .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+        @media (max-width: 480px) {
+            .kpi-grid { grid-template-columns: 1fr; }
         }
         .stat-card {
             background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%);
-            border: 1px solid #333;
-            border-radius: 12px;
-            padding: 24px 22px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            border: 1px solid #2A2A2A;
+            border-radius: 10px;
+            padding: 10px 14px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
             transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
             animation: fadeIn 0.6s ease-out;
         }
         .stat-card:hover {
-            transform: translateY(-4px) scale(1.015);
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-            border-color: #4A4A4A;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            border-color: #444;
         }
         .stat-head {
             display: flex;
             align-items: center;
-            gap: 8px;
-            margin-bottom: 12px;
+            gap: 6px;
+            margin-bottom: 4px;
         }
         .stat-icon { color: #E10600; display: flex; }
         .stat-label {
             font-family: 'Titillium Web', sans-serif;
-            font-size: 0.72rem;
+            font-size: 0.66rem;
             font-weight: 600;
             color: #8A8A8A;
             text-transform: uppercase;
-            letter-spacing: 2px;
+            letter-spacing: 1.6px;
             flex-grow: 1;
         }
         .stat-value {
             font-family: 'Orbitron', sans-serif;
             font-weight: 900;
-            font-size: 2.1rem;
+            font-size: 1.4rem;
             color: #F5F5F5;
-            letter-spacing: 1px;
+            letter-spacing: 0.5px;
             animation: valueSnap 0.5s ease-out;
         }
         .stat-unit {
             font-family: 'Titillium Web', sans-serif;
             font-weight: 400;
-            font-size: 1rem;
+            font-size: 0.82rem;
             color: #8A8A8A;
-            margin-left: 4px;
+            margin-left: 3px;
         }
 
         /* DRS card states -- the card's own border/glow is the state indicator */
-        .drs-card.closed { border-color: #333; }
+        .drs-card.closed { border-color: #2A2A2A; }
         .drs-card.closed .stat-value { color: #8A8A8A; }
         .drs-card.open {
             border: 2px solid #00E676;
@@ -359,16 +433,16 @@ def inject_custom_css() -> None:
         .st-key-speed_chart_card,
         .st-key-throttle_chart_card {
             background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%) !important;
-            border: 1px solid #333 !important;
+            border: 1px solid #2A2A2A !important;
             border-radius: 12px !important;
-            padding: 22px !important;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            padding: 10px 14px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
             transition: transform 0.2s ease, box-shadow 0.2s ease;
         }
         .st-key-speed_chart_card:hover,
         .st-key-throttle_chart_card:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+            transform: translateY(-2px);
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.3);
         }
         .st-key-speed_chart_card [data-testid="stElementToolbar"],
         .st-key-throttle_chart_card [data-testid="stElementToolbar"],
@@ -378,73 +452,66 @@ def inject_custom_css() -> None:
         }
         .section-label {
             font-family: 'Titillium Web', sans-serif;
-            font-size: 0.78rem;
+            font-size: 0.72rem;
             font-weight: 700;
             letter-spacing: 2px;
             text-transform: uppercase;
             color: #8A8A8A;
-            margin-bottom: 10px;
+            margin-bottom: 6px;
         }
 
-        /* Tyre section */
+        /* Track position map */
+        .st-key-track_map_card {
+            background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%) !important;
+            border: 1px solid #2A2A2A !important;
+            border-radius: 12px !important;
+            padding: 10px 12px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .st-key-track_map_card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.3);
+        }
+        .track-map-svg { display: block; width: 100%; height: auto; margin: 2px auto 0; }
+        .track-marker-glow { animation: livePulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+
+        /* Tyre section -- flat 2x2 grid of readout cards, no car diagram */
         .st-key-tyre_card {
             background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%) !important;
-            border: 1px solid #333 !important;
+            border: 1px solid #2A2A2A !important;
             border-radius: 12px !important;
-            padding: 22px !important;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            padding: 10px 14px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
         }
-        .tyre-orient-label {
-            grid-column: 1 / -1;
-            position: relative;
-            z-index: 2;
-            text-align: center;
-            font-family: 'Titillium Web', sans-serif;
-            font-size: 0.65rem;
-            font-weight: 700;
-            letter-spacing: 2.5px;
-            color: #666;
-            margin: 2px 0;
-        }
-        .tyre-orient-label.front { grid-row: 1; }
-        .tyre-orient-label.rear { grid-row: 3; }
-        .tyre-layout {
-            position: relative;
+        .tyre-flat-grid {
             display: grid;
-            grid-template-columns: 1fr 70px 1fr;
-            grid-template-rows: auto auto auto auto;
-            gap: 10px 20px;
-            max-width: 480px;
-            margin: 6px auto 0;
-            padding: 10px 8px 16px;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
         }
-        .tyre-car {
-            grid-column: 2;
-            grid-row: 2 / 5;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #F5F5F5;
-            opacity: 0.13;
-            pointer-events: none;
+        .tyre-flat-label {
+            grid-column: 1 / -1;
+            display: block;
+            font-family: 'Titillium Web', sans-serif;
+            font-size: 0.6rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: #666;
+            margin: 2px 0 0;
         }
+        .tyre-flat-label:first-child { margin-top: 0; }
         .tyre-box {
-            position: relative;
-            z-index: 1;
             background: #1C1C1C;
-            border: 1px solid #333;
+            border: 1px solid #2A2A2A;
             border-radius: 10px;
-            padding: 16px 10px;
+            padding: 10px 8px;
             text-align: center;
             transition: transform 0.2s ease, box-shadow 0.2s ease;
         }
-        .tyre-box.fl { grid-column: 1; grid-row: 2; }
-        .tyre-box.fr { grid-column: 3; grid-row: 2; }
-        .tyre-box.rl { grid-column: 1; grid-row: 4; }
-        .tyre-box.rr { grid-column: 3; grid-row: 4; }
         .tyre-box:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+            transform: translateY(-2px);
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
         }
         .tyre-pos {
             display: flex;
@@ -452,37 +519,28 @@ def inject_custom_css() -> None:
             justify-content: center;
             gap: 5px;
             font-family: 'Titillium Web', sans-serif;
-            font-size: 0.68rem;
+            font-size: 0.64rem;
             color: #8A8A8A;
             text-transform: uppercase;
             letter-spacing: 1.8px;
-            margin-bottom: 6px;
+            margin-bottom: 3px;
         }
         .tyre-val {
             font-family: 'Rajdhani', sans-serif;
-            font-size: 1.35rem;
+            font-size: 1.15rem;
             font-weight: 700;
             animation: valueSnap 0.5s ease-out;
         }
 
-        /* Attack control panel */
-        .attack-panel {
-            background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%);
-            border: 1px solid #333;
-            border-radius: 12px;
-            padding: 22px;
-            margin-bottom: 26px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-        }
         .event-log {
             font-family: 'Titillium Web', sans-serif;
             font-size: 0.8rem;
             color: #8A8A8A;
-            max-height: 160px;
+            max-height: 110px;
             overflow-y: auto;
-            margin-top: 14px;
-            padding-top: 14px;
-            border-top: 1px solid #333;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #2A2A2A;
         }
         .event-log .entry {
             padding: 4px 0;
@@ -522,19 +580,61 @@ def tyre_color(temp_c: float) -> str:
     return BRAND_RED  # overheating
 
 
-def render_session_strip(telemetry: TelemetryData) -> None:
-    st.markdown(
-        f"""
-        <div class="session-strip">
-            <div class="circuit-bg">{_CIRCUIT_OUTLINE}</div>
-            <div class="item"><span class="label">Track</span><span class="value">{telemetry.track_name}</span></div>
-            <div class="item"><span class="label">Lap</span><span class="value accent">{telemetry.lap_number}</span></div>
-            <div class="item"><span class="label">Session time</span><span class="value">{telemetry.session_time}</span></div>
-            <div class="item"><span class="label">Current lap</span><span class="value">{telemetry.lap_time_current}</span></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+def render_control_bar(telemetry: TelemetryData) -> None:
+    """Session info and the three spoofer.py attack triggers merged into one
+    compact bar -- both were thin, low-content strips that didn't earn a
+    full-width row each."""
+    with st.container(border=True, key="control_bar_card"):
+        info_col, attack_col = st.columns([2, 3], gap="medium")
+
+        with info_col:
+            st.markdown(
+                f"""
+                <div class="control-bar-info">
+                    <div class="item"><span class="label">Track</span><span class="value">{telemetry.track_name}</span></div>
+                    <div class="item"><span class="label">Lap</span><span class="value accent">{telemetry.lap_number}</span></div>
+                    <div class="item"><span class="label">Session</span><span class="value">{telemetry.session_time}</span></div>
+                    <div class="item"><span class="label">Lap Time</span><span class="value">{telemetry.lap_time_current}</span></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        with attack_col:
+            btn1, btn2, btn3 = st.columns(3)
+
+            with btn1:
+                if st.button("Replay attack", width="stretch"):
+                    captured = [
+                        build_full_packet(t=3.0, frame_id=9000),
+                        build_full_packet(t=3.3, frame_id=9001),
+                        build_full_packet(t=3.6, frame_id=9002),
+                    ]
+                    replay_attack(captured, TARGET_HOST, TARGET_PORT)
+                    log_event("Replay attack: resent 3 stale packets")
+
+            with btn2:
+                if st.button("Spoof DRS open", width="stretch"):
+                    base_packet = build_full_packet(t=0.0, frame_id=9100)
+                    spoofed = field_modification_attack(base_packet, "drs", True)
+                    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    sock.sendto(spoofed, (TARGET_HOST, TARGET_PORT))
+                    log_event("Field modification: forced DRS OPEN via single-byte tamper")
+
+            with btn3:
+                if st.button("Full injection", width="stretch"):
+                    fake_data = TelemetryData(
+                        speed=349.0, rpm=15000, gear=8, drs_status="OPEN",
+                        throttle=100.0, brake=0.0,
+                        tyre_temp_fl=140.0, tyre_temp_fr=140.0,
+                        tyre_temp_rl=140.0, tyre_temp_rr=140.0,
+                    )
+                    full_injection_attack(TARGET_HOST, TARGET_PORT, fake_data)
+                    log_event("Full injection: sent fully synthetic packet (349 km/h, DRS open, 140C tyres)")
+
+            if st.session_state.attack_log:
+                log_html = "".join(f'<div class="entry">{e}</div>' for e in st.session_state.attack_log)
+                st.markdown(f'<div class="event-log">{log_html}</div>', unsafe_allow_html=True)
 
 
 def render_kpi_row(telemetry: TelemetryData) -> None:
@@ -570,6 +670,36 @@ def render_kpi_row(telemetry: TelemetryData) -> None:
     )
 
 
+def render_track_map(telemetry: TelemetryData) -> None:
+    """Abstract, original circuit outline with a live position marker,
+    driven by lap_distance / ASSUMED_TRACK_LENGTH_M (see parser.py /
+    mock_data.py for how lap_distance is populated)."""
+    with st.container(border=True, key="track_map_card"):
+        st.markdown('<div class="section-label">Track Position</div>', unsafe_allow_html=True)
+
+        fraction = telemetry.lap_distance / ASSUMED_TRACK_LENGTH_M
+        marker_x, marker_y = _track_marker_position(fraction)
+        marker_color = DRS_GREEN if telemetry.drs_status == "OPEN" else BRAND_RED
+        track_path = _track_outline_path()
+
+        st.markdown(
+            f"""
+            <svg class="track-map-svg" viewBox="0 0 {_TRACK_VIEWBOX_W} {_TRACK_VIEWBOX_H}"
+                 width="100%" fill="none">
+                <path d="{track_path}" stroke="#333" stroke-width="11"
+                      stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="{track_path}" stroke="#161616" stroke-width="4"
+                      stroke-dasharray="2 9" stroke-linejoin="round" stroke-linecap="round"/>
+                <circle class="track-marker-glow" cx="{marker_x:.1f}" cy="{marker_y:.1f}"
+                        r="15" fill="{marker_color}" opacity="0.28"/>
+                <circle cx="{marker_x:.1f}" cy="{marker_y:.1f}" r="6.5" fill="{marker_color}"
+                        stroke="#0A0A0A" stroke-width="1.5"/>
+            </svg>
+            """,
+            unsafe_allow_html=True,
+        )
+
+
 def _dark_chart(chart: alt.Chart) -> alt.Chart:
     return (
         chart.configure_axis(
@@ -588,52 +718,53 @@ def _dark_chart(chart: alt.Chart) -> alt.Chart:
 def render_charts(
     speed_hist: deque[float], throttle_hist: deque[float], brake_hist: deque[float]
 ) -> None:
-    col1, col2 = st.columns(2)
+    """Speed and throttle/brake charts, stacked vertically -- meant to be
+    called inside the center column of live_dashboard's three-column
+    layout. Both chart height and the column's own width (narrower than a
+    two-column layout would give) keep these from visually dominating the
+    page."""
+    with st.container(border=True, key="speed_chart_card"):
+        st.markdown('<div class="section-label">Speed (km/h)</div>', unsafe_allow_html=True)
+        df = pd.DataFrame({"idx": range(len(speed_hist)), "Speed": list(speed_hist)})
+        base = alt.Chart(df).encode(
+            x=alt.X("idx:Q", axis=None),
+            y=alt.Y("Speed:Q", axis=alt.Axis(title=None), scale=alt.Scale(domain=SPEED_DOMAIN)),
+        )
+        area = base.mark_area(
+            line=False,
+            color=alt.Gradient(
+                gradient="linear",
+                stops=[
+                    alt.GradientStop(color=BRAND_RED, offset=0),
+                    alt.GradientStop(color="rgba(225,6,0,0)", offset=1),
+                ],
+                x1=1, x2=1, y1=1, y2=0,
+            ),
+            opacity=0.35,
+        )
+        line = base.mark_line(color=BRAND_RED, strokeWidth=2.5)
+        chart = _dark_chart((area + line).properties(height=150))
+        st.altair_chart(chart, width="stretch", theme=None)
 
-    with col1:
-        with st.container(border=True, key="speed_chart_card"):
-            st.markdown('<div class="section-label">Speed (km/h)</div>', unsafe_allow_html=True)
-            df = pd.DataFrame({"idx": range(len(speed_hist)), "Speed": list(speed_hist)})
-            base = alt.Chart(df).encode(
-                x=alt.X("idx:Q", axis=None),
-                y=alt.Y("Speed:Q", axis=alt.Axis(title=None), scale=alt.Scale(domain=SPEED_DOMAIN)),
-            )
-            area = base.mark_area(
-                line=False,
-                color=alt.Gradient(
-                    gradient="linear",
-                    stops=[
-                        alt.GradientStop(color=BRAND_RED, offset=0),
-                        alt.GradientStop(color="rgba(225,6,0,0)", offset=1),
-                    ],
-                    x1=1, x2=1, y1=1, y2=0,
-                ),
-                opacity=0.35,
-            )
-            line = base.mark_line(color=BRAND_RED, strokeWidth=2.5)
-            chart = _dark_chart((area + line).properties(height=260))
-            st.altair_chart(chart, width="stretch", theme=None)
-
-    with col2:
-        with st.container(border=True, key="throttle_chart_card"):
-            st.markdown('<div class="section-label">Throttle / brake (%)</div>', unsafe_allow_html=True)
-            df = pd.DataFrame(
-                {
-                    "idx": range(len(throttle_hist)),
-                    "Throttle": list(throttle_hist),
-                    "Brake": list(brake_hist),
-                }
-            ).melt("idx", var_name="Channel", value_name="Value")
-            chart = alt.Chart(df).mark_line(strokeWidth=2.5).encode(
-                x=alt.X("idx:Q", axis=None),
-                y=alt.Y("Value:Q", axis=alt.Axis(title=None), scale=alt.Scale(domain=PEDAL_DOMAIN)),
-                color=alt.Color(
-                    "Channel:N",
-                    scale=alt.Scale(domain=["Throttle", "Brake"], range=[BRAND_GREEN, BRAND_RED]),
-                    legend=alt.Legend(title=None, orient="top", labelColor="#8A8A8A", labelFont="Titillium Web"),
-                ),
-            ).properties(height=260)
-            st.altair_chart(_dark_chart(chart), width="stretch", theme=None)
+    with st.container(border=True, key="throttle_chart_card"):
+        st.markdown('<div class="section-label">Throttle / brake (%)</div>', unsafe_allow_html=True)
+        df = pd.DataFrame(
+            {
+                "idx": range(len(throttle_hist)),
+                "Throttle": list(throttle_hist),
+                "Brake": list(brake_hist),
+            }
+        ).melt("idx", var_name="Channel", value_name="Value")
+        chart = alt.Chart(df).mark_line(strokeWidth=2.5).encode(
+            x=alt.X("idx:Q", axis=None),
+            y=alt.Y("Value:Q", axis=alt.Axis(title=None), scale=alt.Scale(domain=PEDAL_DOMAIN)),
+            color=alt.Color(
+                "Channel:N",
+                scale=alt.Scale(domain=["Throttle", "Brake"], range=[BRAND_GREEN, BRAND_RED]),
+                legend=alt.Legend(title=None, orient="top", labelColor="#8A8A8A", labelFont="Titillium Web"),
+            ),
+        ).properties(height=150)
+        st.altair_chart(_dark_chart(chart), width="stretch", theme=None)
 
 
 def render_tyres(telemetry: TelemetryData) -> None:
@@ -649,7 +780,7 @@ def render_tyres(telemetry: TelemetryData) -> None:
         def box(pos: str) -> str:
             color = tyre_color(temps[pos])
             return (
-                f'<div class="tyre-box {pos.lower()}" style="border-color:{color}55;">'
+                f'<div class="tyre-box" style="border-color:{color}55;">'
                 f'<span class="tyre-pos">{_ICON_TYRE}{pos}</span>'
                 f'<span class="tyre-val" style="color:{color};">{temps[pos]:.0f}&deg;C</span>'
                 "</div>"
@@ -657,12 +788,11 @@ def render_tyres(telemetry: TelemetryData) -> None:
 
         st.markdown(
             f"""
-            <div class="tyre-layout">
-                <div class="tyre-orient-label front">Front</div>
-                <div class="tyre-car">{_ICON_CAR}</div>
+            <div class="tyre-flat-grid">
+                <span class="tyre-flat-label">Front</span>
                 {box('FL')}
                 {box('FR')}
-                <div class="tyre-orient-label rear">Rear</div>
+                <span class="tyre-flat-label">Rear</span>
                 {box('RL')}
                 {box('RR')}
             </div>
@@ -675,49 +805,6 @@ def log_event(message: str) -> None:
     timestamp = time.strftime("%H:%M:%S")
     st.session_state.attack_log.insert(0, f"[{timestamp}] {message}")
     st.session_state.attack_log = st.session_state.attack_log[:10]  # keep last 10
-
-
-def render_attack_panel() -> None:
-    """Trigger the three spoofer.py attacks live against this dashboard."""
-    st.markdown('<div class="attack-panel">', unsafe_allow_html=True)
-    st.markdown('<div class="section-label">Attack control panel</div>', unsafe_allow_html=True)
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        if st.button("Replay attack", width="stretch"):
-            captured = [
-                build_full_packet(t=3.0, frame_id=9000),
-                build_full_packet(t=3.3, frame_id=9001),
-                build_full_packet(t=3.6, frame_id=9002),
-            ]
-            replay_attack(captured, TARGET_HOST, TARGET_PORT)
-            log_event("Replay attack: resent 3 stale packets")
-
-    with col2:
-        if st.button("Spoof DRS open", width="stretch"):
-            base_packet = build_full_packet(t=0.0, frame_id=9100)
-            spoofed = field_modification_attack(base_packet, "drs", True)
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.sendto(spoofed, (TARGET_HOST, TARGET_PORT))
-            log_event("Field modification: forced DRS OPEN via single-byte tamper")
-
-    with col3:
-        if st.button("Full injection", width="stretch"):
-            fake_data = TelemetryData(
-                speed=349.0, rpm=15000, gear=8, drs_status="OPEN",
-                throttle=100.0, brake=0.0,
-                tyre_temp_fl=140.0, tyre_temp_fr=140.0,
-                tyre_temp_rl=140.0, tyre_temp_rr=140.0,
-            )
-            full_injection_attack(TARGET_HOST, TARGET_PORT, fake_data)
-            log_event("Full injection: sent fully synthetic packet (349 km/h, DRS open, 140C tyres)")
-
-    if st.session_state.attack_log:
-        log_html = "".join(f'<div class="entry">{e}</div>' for e in st.session_state.attack_log)
-        st.markdown(f'<div class="event-log">{log_html}</div>', unsafe_allow_html=True)
-
-    st.markdown('</div>', unsafe_allow_html=True)
 
 
 if "speed_history" not in st.session_state:
@@ -733,20 +820,24 @@ if "attack_log" not in st.session_state:
 def live_dashboard() -> None:
     telemetry = get_latest_telemetry()
 
-    render_attack_panel()
-
     st.session_state.speed_history.append(telemetry.speed)
     st.session_state.throttle_history.append(telemetry.throttle)
     st.session_state.brake_history.append(telemetry.brake)
 
-    render_session_strip(telemetry)
-    render_kpi_row(telemetry)
-    render_charts(
-        st.session_state.speed_history,
-        st.session_state.throttle_history,
-        st.session_state.brake_history,
-    )
-    render_tyres(telemetry)
+    render_control_bar(telemetry)
+
+    left_col, center_col, right_col = st.columns([22, 45, 33], gap="medium")
+    with left_col:
+        render_track_map(telemetry)
+        render_kpi_row(telemetry)
+    with center_col:
+        render_charts(
+            st.session_state.speed_history,
+            st.session_state.throttle_history,
+            st.session_state.brake_history,
+        )
+    with right_col:
+        render_tyres(telemetry)
 
 
 inject_custom_css()
