@@ -129,7 +129,9 @@ def parse_lap_data_packet(raw_bytes: bytes) -> dict:
     """Decode packet_id 2 (Lap Data) for the player's own car.
 
     Returns: current_lap_time_ms, last_lap_time_ms, current_lap_num,
-    car_position.
+    car_position, lap_distance (metres travelled since the start of the
+    current lap -- m_lapDistance, a plain float in the unpacked tuple,
+    unlike the split MS-part/minutes-part timing fields).
     """
     header = parse_packet_header(raw_bytes)
     player_index = header["player_car_index"]
@@ -147,6 +149,7 @@ def parse_lap_data_packet(raw_bytes: bytes) -> dict:
     return {
         "last_lap_time_ms": v[0],
         "current_lap_time_ms": v[1],
+        "lap_distance": v[10],
         "car_position": v[13],
         "current_lap_num": v[14],
     }
@@ -220,6 +223,7 @@ def listen_for_packets(host: str = "0.0.0.0", port: int = DEFAULT_UDP_PORT) -> N
                 with _listener_lock:
                     _latest_telemetry.lap_time_current = _format_lap_time(lap_info["current_lap_time_ms"])
                     _latest_telemetry.lap_number = lap_info["current_lap_num"]
+                    _latest_telemetry.lap_distance = lap_info["lap_distance"]
             except (ValueError, struct.error):
                 continue
 

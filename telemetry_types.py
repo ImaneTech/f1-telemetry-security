@@ -35,5 +35,6 @@ class TelemetryData:
     tyre_temp_rr: float = 0.0  # degrees C
     lap_time_current: str = "0:00.000"  # pre-formatted, e.g. "1:24.301"
     lap_number: int = 1
+    lap_distance: float = 0.0  # metres travelled since the start of the current lap
     session_time: str = "00:00"  # pre-formatted, e.g. "05:42"
     track_name: str = ""

@@ -109,6 +109,7 @@ class _LapSimulator:
         self._lap_number = 1
         self._lap_start_time = 0.0
         self._last_lap_time: float | None = None
+        self._lap_distance = 0.0
         self._session_time = 0.0
 
         self._last_wall_time = time.monotonic()
@@ -128,6 +129,7 @@ class _LapSimulator:
                 self._last_lap_time = self._session_time - self._lap_start_time
                 self._lap_start_time = self._session_time
                 self._lap_number += 1
+                self._lap_distance = 0.0
             duration, target_speed, target_throttle, target_brake, _ = _ZONES[
                 self._zone_idx
             ]
@@ -135,6 +137,13 @@ class _LapSimulator:
         self._speed = _lerp_toward(self._speed, target_speed, _SPEED_SMOOTH_RATE, dt)
         self._speed += random.uniform(-0.4, 0.4)
         self._speed = max(0.0, self._speed)
+
+        # km/h -> m/s is a divide by 3.6; integrating over dt gives metres
+        # travelled this tick. Naturally sums to roughly the zone profile's
+        # total distance per lap (~4.5-5km given these zones' speeds/
+        # durations), in the same ballpark as ASSUMED_TRACK_LENGTH_M without
+        # needing to hit it exactly.
+        self._lap_distance += self._speed * dt / 3.6
 
         self._throttle = _lerp_toward(
             self._throttle, target_throttle, _PEDAL_SMOOTH_RATE, dt
@@ -197,6 +206,7 @@ class _LapSimulator:
             tyre_temp_rr=round(self._tyre_temp["RR"], 1),
             lap_time_current=_format_lap_time(lap_time_s),
             lap_number=self._lap_number,
+            lap_distance=round(self._lap_distance, 1),
             session_time=_format_clock(self._session_time),
             track_name="Monza Circuit",
         )
