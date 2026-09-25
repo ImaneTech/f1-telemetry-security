@@ -1,3 +1,5 @@
+![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
+
 # F1 Telemetry Security Research
 
 ## Overview
