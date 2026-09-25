@@ -118,3 +118,14 @@ these attacks only deceive external listeners, not the game itself.
   physical bounds (e.g. speed above ~380 km/h, tyre temperatures above
   ~130°C, or physically impossible frame-to-frame deltas), providing a
   lightweight defense even without full authentication in place.
+
+## MITRE ATT&CK Mapping
+
+| Finding | Technique ID | Technique Name | Tactic |
+|---|---|---|---|
+| Field Modification | T1565.002 | Transmitted Data Manipulation | Impact |
+| Replay Attack | T1539 | Steal Web Session Cookie (closest analog: session replay) | Credential Access |
+| Full Injection | T1036 | Masquerading | Defense Evasion |
+| Flood / DoS | T1499 | Endpoint Denial of Service | Impact |
+
+Note: ATT&CK is primarily designed for enterprise IT environments. The mappings above represent the closest structural equivalents for each spoofing technique in the context of a UDP telemetry protocol.
