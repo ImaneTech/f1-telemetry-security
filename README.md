@@ -1,140 +1,149 @@
-![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
-
 # F1 Telemetry Security Research
+
+> Analysis and exploitation of spoofing vulnerabilities in EA F1's UDP telemetry protocol — with implemented HMAC mitigation and full validation.
+
+![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
+![Python](https://img.shields.io/badge/Python-3.14-blue)
+![License](https://img.shields.io/badge/License-Educational-lightgrey)
+
+---
 
 ## Overview
 
-A cybersecurity portfolio project exploring EA's F1 game (F1 23/24/25) UDP
-telemetry protocol: parsing live car telemetry, displaying it on a
-broadcast-style dashboard, and demonstrating that the protocol has no
-authentication or integrity checking by spoofing/injecting fake telemetry
-into a receiving application.
+EA F1 games broadcast real-time car telemetry over UDP — speed, RPM, DRS status, tyre temperatures, lap times — to any application listening on port 20777. This protocol, widely used by the community for dashboards and streaming overlays, includes no authentication or integrity verification of any kind.
 
-## Project Status
+This project covers the full security research lifecycle:
 
-| Component | Status | Notes |
-|---|---|---|
-| Live dashboard (`dashboard.py`) | Complete | Renders telemetry in an F1-themed HUD, fed by a real UDP listener (`parser.py`) |
-| Shared telemetry schema (`telemetry_types.py`) | Complete | The one interface both the mock data generator and the real parser produce, so the dashboard doesn't need to change when the data source does |
-| Raw UDP send/receive pipeline (`fake_sender.py`, `test_listener.py`) | Complete | Confirms sockets work end to end on this machine; also supplies packet-building helpers reused by the attack demos and test suite |
-| UDP packet parsing (`parser.py`) | Complete | Header, Car Telemetry, Lap Data, and Car Status packets fully implemented |
-| Spoofing / injection attacks (`spoofer.py`) | Complete | Replay, field modification, and full injection attacks fully implemented |
-| Attack control panel (`dashboard.py`) | Complete | Interactive panel with a live event log, letting all three attacks be triggered directly from the UI |
-| Automated test suite (`tests/`) | Complete | Real assertions covering `parser.py` and `spoofer.py`, no skips |
-| Vulnerability write-up (`VULNERABILITIES.md`) | Complete | Three documented findings (field modification, replay, full injection) plus a robustness/flood test, with screenshot evidence |
-| Packet capture utility | Not started | Removed as an unimplemented skeleton; not required by any of the three implemented attacks |
+- Protocol analysis and binary parsing from the official EA F1 25 specification
+- Live telemetry dashboard with track position map and interactive attack control panel
+- Three spoofing attacks demonstrated end-to-end against a live dashboard
+- HMAC-SHA256 mitigation implemented, tested, and validated against all three attacks
+- Automated test suite (10 tests), GitHub Actions CI, and structured vulnerability documentation
 
-## Architecture
-
-```
-telemetry_types.py   Shared TelemetryData dataclass -- the one interface
-                      both mock_data.py and parser.py produce, and the
-                      only shape dashboard.py needs to know about.
-
-mock_data.py          Simulated telemetry source. Smoothly varies speed,
-                      throttle, brake, RPM, gear, DRS, and tyre temps over
-                      a lap-shaped profile. Exposes get_latest_telemetry().
-
-parser.py             Real UDP telemetry parser. Decodes EA's Car
-                      Telemetry, Car Status, and Lap Data packets into
-                      TelemetryData and runs a background UDP listener
-                      thread -- the dashboard's live data source.
-
-spoofer.py            Replay, field-modification, and full injection
-                      attacks against a receiving telemetry listener (e.g.
-                      this project's own dashboard, via parser.py).
-
-dashboard.py           Streamlit dashboard. Depends on
-                      get_latest_telemetry() -> TelemetryData for its live
-                      telemetry display, and on spoofer.py's three attack
-                      functions for its interactive attack control panel.
-
-fake_sender.py /      Early, standalone UDP send/receive smoke test, plus
-test_listener.py      packet-building helpers reused by the attack demos
-                      and the test suite.
-
-demos/                Minimal, scriptable reference examples for each
-                      spoofer.py attack (test_spoof_drs.py,
-                      test_replay_attack.py, test_full_injection.py) plus
-                      a flood/robustness test (test_flood_dos.py), each
-                      run individually against a live dashboard instance.
-
-tests/                pytest suite with real assertions covering
-                      parser.py and spoofer.py.
-```
-
-`f1-24-telemetry-application/` in this repo is a third-party reference F1
-telemetry app (its own project, own git history) kept around for research
-into real packet layouts -- it is not part of this project's own code.
-
-## Setup & Installation
-
-```bash
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS/Linux
-source venv/bin/activate
-
-pip install -r requirements.txt
-```
-
-## Running the Dashboard
-
-```bash
-streamlit run dashboard.py
-```
-
-If the `streamlit` command isn't available on your PATH, run it as a module
-instead:
-
-```bash
-python -m streamlit run dashboard.py
-```
-
-The dashboard listens for real UDP telemetry (`parser.py`) on the port
-configured in `config.py`; `fake_sender.py` or the F1 game itself can feed
-it packets.
-
-### Attack Control Panel
-
-The dashboard also includes three buttons to trigger the implemented
-`spoofer.py` attacks live: **Replay attack**, **Spoof DRS open**, and
-**Full injection**. Each sends a crafted UDP packet directly to the
-dashboard's own listener and logs the action with a timestamp in an
-on-screen event log, so the effect on the live telemetry display can be
-observed immediately.
-
-## Vulnerability Research
-
-See [`VULNERABILITIES.md`](VULNERABILITIES.md) for findings from exercising
-`spoofer.py`'s attacks against the dashboard.
+---
 
 ## Demo
 
-The dashboard's [attack control panel](#attack-control-panel) is the live
-demonstration surface: it triggers all three `spoofer.py` attacks directly
-against the running dashboard and logs each action with a timestamp,
-showing the injected data override the live telemetry display in real time,
-with no changes required on the dashboard side to "trust" the forged
-packets.
+[![F1 Telemetry Security Research — Live Demo](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
-See [`VULNERABILITIES.md`](VULNERABILITIES.md) for screenshot evidence from
-each attack, captured this way. A recorded video walkthrough is not yet
-available.
+> Live telemetry dashboard, three spoofing attacks triggered in real time, and HMAC mitigation blocking all three.
 
-## Mitigations & Recommendations
+---
 
-See the Recommendations section of [`VULNERABILITIES.md`](VULNERABILITIES.md)
-for the full write-up: packet authentication (HMAC-signed packets),
-source/host allowlisting, timestamp/nonce validation, and physical
-plausibility checks on incoming values.
+## Report
+
+Full research report (10 chapters): protocol analysis, attack methodology, vulnerability findings, and mitigation recommendations.
+
+[Read the full report (PDF)](docs/F1_Telemetry_Security_Report.pdf)
+
+---
+
+## Vulnerability Findings
+
+| Finding | Severity | Result |
+|---|---|---|
+| Field Modification | High | Single-byte DRS tamper accepted with no validation |
+| Replay Attack | Medium | Stale packets accepted as live, no freshness check |
+| Full Injection | High | Entirely synthetic packet accepted, no authentication |
+| Flood / DoS | Low | Dashboard remained fully responsive under ~32,300 packets/sec |
+
+Full methodology, evidence screenshots, and MITRE ATT&CK mapping: [VULNERABILITIES.md](VULNERABILITIES.md)
+
+Threat model and trust boundary analysis: [THREAT_MODEL.md](THREAT_MODEL.md)
+
+---
+
+## HMAC Mitigation
+
+`secure_parser.py` is a drop-in replacement for `parser.py` that verifies a 32-byte HMAC-SHA256 signature on every incoming packet. Packets without a valid signature are rejected before parsing.
+
+Validation result: all three spoofing attacks fail against the secured receiver.
+
+```
+[secure_parser] REJECTED — invalid or missing HMAC signature (1352 bytes)
+[secure_parser] REJECTED — invalid or missing HMAC signature (1352 bytes)
+[secure_parser] REJECTED — invalid or missing HMAC signature (1352 bytes)
+```
+
+---
+
+## Project Structure
+
+```
+telemetry_types.py        Shared TelemetryData schema (14 fields)
+mock_data.py              Simulated lap data generator
+parser.py                 Real UDP packet decoder (Header, Car Telemetry, Lap Data, Car Status)
+spoofer.py                Attack implementations (field modification, replay, full injection)
+secure_parser.py          HMAC-verified parser — drop-in replacement for parser.py
+secure_sender.py          Signs packets with HMAC-SHA256 before sending
+dashboard.py              Streamlit live dashboard with track map and attack panel
+fake_sender.py            Sends spec-compliant 1352-byte Car Telemetry packets
+config.py                 Shared configuration (host, port, track length)
+demos/                    Standalone attack and mitigation demonstration scripts
+tests/                    Pytest unit test suite (10 tests, 0 skips)
+.github/workflows/        GitHub Actions CI pipeline (pytest on push/PR to main)
+VULNERABILITIES.md        Vulnerability findings with evidence and MITRE ATT&CK mapping
+THREAT_MODEL.md           STRIDE threat model and trust boundary analysis
+docs/                     Research report (PDF)
+```
+
+---
+
+## Getting Started
+
+**Requirements:** Python 3.10+
+
+```bash
+git clone https://github.com/ImaneTech/f1-telemetry-security.git
+cd f1-telemetry-security
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+**Run the dashboard with simulated data:**
+
+```bash
+python fake_sender.py
+python -m streamlit run dashboard.py
+```
+
+**Run the HMAC mitigation demo:**
+
+```bash
+python secure_parser.py
+python demos/test_hmac_mitigation.py
+```
+
+**Run the test suite:**
+
+```bash
+python -m pytest tests/ -v
+```
+
+---
+
+## Tech Stack
+
+| Tool | Role |
+|---|---|
+| Python 3 | Primary language |
+| socket / struct | UDP networking and binary decoding |
+| Streamlit | Live dashboard interface |
+| hmac / hashlib | HMAC-SHA256 packet signing and verification |
+| pytest | Automated unit test suite |
+| GitHub Actions | CI pipeline |
+| Wireshark | Raw packet inspection |
+
+---
 
 ## Disclaimer
 
-This is an educational security research project. It is not affiliated
-with, endorsed by, or connected to Electronic Arts (EA), Codemasters, or
-Formula 1 / FIA in any way. All trademarks belong to their respective
-owners. This project is not intended for production use, and none of the
-techniques demonstrated here are intended to be used against systems or
-services without explicit authorization.
+Educational security research project. Not affiliated with, endorsed by, or connected to EA, Codemasters, or the FIA. All experiments run on localhost with no interaction with EA's servers and no impact on other players. Not intended for use against systems without explicit authorization.
+
+---
+
+## Author
+
+**Imane Zouine** — 3rd year Cybersecurity & Digital Trust, ENSAJ
+GitHub: [ImaneTech](https://github.com/ImaneTech)
