@@ -1,8 +1,7 @@
 """Real UDP telemetry parser for EA's F1 game series (F1 25).
 
-Header, Car Telemetry (packet_id 6), Lap Data (packet_id 2), and Car
-Status (packet_id 7) are all implemented and confirmed against the
-official F1 25 UDP spec.
+Header, Car Telemetry (packet_id 6), and Lap Data (packet_id 2) are
+implemented and confirmed against the official F1 25 UDP spec.
 """
 
 from __future__ import annotations
@@ -49,14 +48,6 @@ _CAR_TELEMETRY_SIZE = struct.calcsize(_CAR_TELEMETRY_FORMAT)  # 60 bytes
 # use the split MS-part + minutes-part encoding.
 _LAP_DATA_FORMAT = "<IIHBHBHBHBfffBBBBBBBBBBBBBBBHHBfB"
 _LAP_DATA_SIZE = struct.calcsize(_LAP_DATA_FORMAT)  # confirmed: 57 bytes
-
-# CarStatusData (one car). Confirmed against F1 25: 2026 Season Pack UDP
-# Specification. Does NOT contain tyre temperatures (those live in Car
-# Telemetry) -- carries fuel, ERS, tyre compound/age, and DRS-allowed
-# state instead.
-_CAR_STATUS_FORMAT = "<BBBBBfffHHBBHBBBbfffBfffB"
-_CAR_STATUS_SIZE = struct.calcsize(_CAR_STATUS_FORMAT)
-
 
 def parse_packet_header(raw_bytes: bytes) -> dict:
     """Decode the common header present at the start of every packet."""
@@ -152,35 +143,6 @@ def parse_lap_data_packet(raw_bytes: bytes) -> dict:
         "lap_distance": v[10],
         "car_position": v[13],
         "current_lap_num": v[14],
-    }
-
-
-def parse_car_status_packet(raw_bytes: bytes) -> dict:
-    """Decode packet_id 7 (Car Status) for the player's own car.
-
-    Returns: fuel_in_tank, fuel_capacity, drs_allowed, actual_tyre_compound,
-    tyres_age_laps, ers_store_energy.
-    """
-    header = parse_packet_header(raw_bytes)
-    player_index = header["player_car_index"]
-
-    if not (0 <= player_index < _MAX_CARS):
-        raise ValueError(f"player_car_index out of range: {player_index}")
-
-    offset = _HEADER_SIZE + (player_index * _CAR_STATUS_SIZE)
-    car_bytes = raw_bytes[offset:offset + _CAR_STATUS_SIZE]
-    if len(car_bytes) < _CAR_STATUS_SIZE:
-        raise ValueError(f"Packet too short for car status at index {player_index}")
-
-    v = struct.unpack(_CAR_STATUS_FORMAT, car_bytes)
-
-    return {
-        "fuel_in_tank": v[5],
-        "fuel_capacity": v[6],
-        "drs_allowed": v[11],
-        "actual_tyre_compound": v[13],
-        "tyres_age_laps": v[15],
-        "ers_store_energy": v[19],
     }
 
 

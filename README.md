@@ -24,7 +24,8 @@ This project covers the full security research lifecycle:
 
 ## Demo
 
-[![F1 Telemetry Security Research — Live Demo](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
+<!-- TODO: replace YOUR_VIDEO_ID with the real YouTube video ID once the demo video is uploaded -->
+<!-- [![F1 Telemetry Security Research — Live Demo](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID) -->
 
 > Live telemetry dashboard, three spoofing attacks triggered in real time, and HMAC mitigation blocking all three.
 
@@ -34,7 +35,8 @@ This project covers the full security research lifecycle:
 
 Full research report (10 chapters): protocol analysis, attack methodology, vulnerability findings, and mitigation recommendations.
 
-[Read the full report (PDF)](docs/F1_Telemetry_Security_Report.pdf)
+<!-- TODO: add the PDF report to docs/ and uncomment this link -->
+<!-- [Read the full report (PDF)](docs/F1_Telemetry_Security_Report.pdf) -->
 
 ---
 
