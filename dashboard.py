@@ -275,27 +275,23 @@ def inject_custom_css() -> None:
 
         #MainMenu, footer, header[data-testid="stHeader"] { background: transparent; }
 
-        /* Full-page-height layout: fill the viewport, no empty band at the
-           bottom. The main container is a flex column; the root vertical block
-           stretches to consume the remaining height. */
+        /* Responsive full-height layout: adapts to viewport without clipping */
         .main .block-container {
-            height: 100vh !important;
-            max-height: 100vh !important;
-            overflow: hidden !important;
-            padding-bottom: 0 !important;
+            min-height: 100vh !important;
+            overflow-y: auto !important;
+            padding-bottom: 1.5rem !important;
             display: flex !important;
             flex-direction: column !important;
         }
         section[data-testid="stMain"] {
-            height: 100vh;
-            overflow: hidden;
+            min-height: 100vh;
+            overflow-y: auto;
         }
         div[data-testid="stMainBlockContainer"] {
             max-width: 100%;
-            height: 100vh;
-            max-height: 100vh;
-            overflow: hidden;
-            padding: 0.5rem 1.5rem 0;
+            min-height: 100vh;
+            overflow-y: auto;
+            padding: 0.5rem 1.5rem 1.5rem;
             display: flex;
             flex-direction: column;
         }
@@ -428,6 +424,22 @@ def inject_custom_css() -> None:
             background: #E10600;
             box-shadow: 0 0 8px 2px rgba(225, 6, 0, 0.7);
             animation: livePulse 1.4s ease-in-out infinite;
+        }
+        .header-chip {
+            background: #14141F;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 4px;
+            padding: 3px 8px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            color: #8A8A8A;
+        }
+        .header-chip.hmac-chip {
+            border-color: rgba(0, 212, 106, 0.35);
+            color: #00D46A;
+            background: rgba(0, 212, 106, 0.08);
         }
 
         /* Control bar -- session info + attack triggers merged into one card */
@@ -768,29 +780,150 @@ def inject_custom_css() -> None:
             animation-delay: 0.35s;
         }
 
-        /* Close button for the floating attack terminal. Scoped by its
-           st-key wrapper (same reliable hook used for the cards above) and
-           kept in normal flow -- small, red, centred -- NOT position:fixed,
-           which previously stretched it into a full-width red rectangle. */
+        /* Attack Action Buttons in Control Bar */
+        .st-key-btn_replay button {
+            border: 1px solid rgba(255, 179, 0, 0.45) !important;
+            background: linear-gradient(180deg, #1C1914 0%, #12100C 100%) !important;
+            color: #FFD54F !important;
+            font-family: 'Rajdhani', sans-serif !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.8px !important;
+            transition: all 0.2s ease !important;
+        }
+        .st-key-btn_replay button:hover {
+            border-color: #FFB300 !important;
+            box-shadow: 0 0 14px rgba(255, 179, 0, 0.4) !important;
+            color: #FFF !important;
+            transform: translateY(-1px) !important;
+        }
+
+        .st-key-btn_drs button {
+            border: 1px solid rgba(0, 230, 118, 0.45) !important;
+            background: linear-gradient(180deg, #101C14 0%, #0A120D 100%) !important;
+            color: #00E676 !important;
+            font-family: 'Rajdhani', sans-serif !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.8px !important;
+            transition: all 0.2s ease !important;
+        }
+        .st-key-btn_drs button:hover {
+            border-color: #00E676 !important;
+            box-shadow: 0 0 14px rgba(0, 230, 118, 0.4) !important;
+            color: #FFF !important;
+            transform: translateY(-1px) !important;
+        }
+
+        .st-key-btn_inject button {
+            border: 1px solid rgba(225, 6, 0, 0.55) !important;
+            background: linear-gradient(180deg, #220F0F 0%, #140808 100%) !important;
+            color: #FF5252 !important;
+            font-family: 'Rajdhani', sans-serif !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.8px !important;
+            transition: all 0.2s ease !important;
+        }
+        .st-key-btn_inject button:hover {
+            border-color: #E10600 !important;
+            box-shadow: 0 0 14px rgba(225, 6, 0, 0.55) !important;
+            color: #FFF !important;
+            transform: translateY(-1px) !important;
+        }
+
+        /* Attack Terminal Modal Backdrop */
+        .terminal-backdrop {
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            background: rgba(0, 0, 0, 0.78) !important;
+            backdrop-filter: blur(6px) !important;
+            -webkit-backdrop-filter: blur(6px) !important;
+            z-index: 9998 !important;
+            animation: fadeIn 0.2s ease-out !important;
+        }
+
+        /* Attack Terminal Centered Modal Window */
+        .st-key-terminal_modal_box {
+            position: fixed !important;
+            top: 50% !important;
+            left: 50% !important;
+            transform: translate(-50%, -50%) !important;
+            width: 630px !important;
+            max-width: 92vw !important;
+            background: #07070B !important;
+            border: 1px solid #E10600 !important;
+            border-radius: 12px !important;
+            box-shadow: 0 0 50px rgba(225, 6, 0, 0.4), 0 25px 60px rgba(0, 0, 0, 0.9) !important;
+            z-index: 9999 !important;
+            overflow: hidden !important;
+            padding: 0 !important;
+            animation: fadeInDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+        }
+
+        .st-key-terminal_modal_box [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
+            padding: 0 !important;
+        }
+
+        .terminal-modal-header {
+            background: linear-gradient(90deg, #18182A 0%, #0E0E18 100%);
+            border-bottom: 1px solid rgba(225, 6, 0, 0.6);
+            padding: 12px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .terminal-modal-body {
+            padding: 16px 18px;
+            max-height: 220px;
+            min-height: 120px;
+            overflow-y: auto;
+            background: #040407;
+            position: relative;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .term-scan {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: repeating-linear-gradient(0deg, transparent, transparent 2px,
+                rgba(0, 212, 106, 0.015) 2px, rgba(0, 212, 106, 0.015) 4px);
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .st-key-terminal_modal_box [data-testid="stHorizontalBlock"] {
+            background: #0A0A12 !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+            padding: 10px 16px !important;
+            align-items: center !important;
+        }
+
+        /* Close Button inside Modal Footer */
         .st-key-close_terminal_btn button {
-            background: #E10600 !important;
-            color: white !important;
-            border: none !important;
-            border-radius: 4px !important;
-            padding: 4px 16px !important;
-            font-size: 12px !important;
-            font-weight: bold !important;
-            max-width: 120px !important;
-            min-height: 28px !important;
-            height: 28px !important;
-            margin: 0 auto !important;
-            display: block !important;
-            position: relative !important;
-            z-index: 10000 !important;
+            background: linear-gradient(135deg, #E10600 0%, #B80500 100%) !important;
+            color: #FFFFFF !important;
+            font-family: 'Rajdhani', sans-serif !important;
+            font-size: 13px !important;
+            font-weight: 700 !important;
+            letter-spacing: 1px !important;
+            text-transform: uppercase !important;
+            border: 1px solid rgba(255, 255, 255, 0.15) !important;
+            border-radius: 5px !important;
+            padding: 6px 16px !important;
             cursor: pointer !important;
+            transition: all 0.2s ease !important;
+            box-shadow: 0 2px 10px rgba(225, 6, 0, 0.4) !important;
         }
         .st-key-close_terminal_btn button:hover {
-            background: #FF3322 !important;
+            background: #FF2211 !important;
+            box-shadow: 0 4px 16px rgba(225, 6, 0, 0.7) !important;
+            transform: translateY(-1px) !important;
         }
         </style>
         """,
@@ -807,9 +940,13 @@ def render_header() -> None:
                     <span class="flag-icon">{_ICON_FLAG}</span>
                     <h1>F1 TELEMETRY <span>SECURITY RESEARCH</span></h1>
                 </div>
-                <div class="live-indicator"><span class="live-dot"></span>LIVE</div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <span class="header-chip">PORT 20777</span>
+                    <span class="header-chip hmac-chip">HMAC-SHA256</span>
+                    <div class="live-indicator"><span class="live-dot"></span>LIVE</div>
+                </div>
             </div>
-            <p>Simulated car telemetry stream &middot; UDP parser demo &middot; spoofing/injection research platform</p>
+            <p>Real-time UDP telemetry pipeline &middot; 3 live spoofing exploits &middot; cryptographic integrity mitigation</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -889,6 +1026,31 @@ def rpm_gauge_svg(rpm: int, max_rpm: int = 15000) -> str:
     """
 
 
+def rpm_rev_lights_svg(rpm: int, max_rpm: int = 15000) -> str:
+    """Formula 1 steering wheel style 15-LED shift lights bar (5 Green, 5 Red, 5 Purple)."""
+    frac = max(0.0, min(1.0, (rpm - 3500) / (max_rpm - 3500)))
+    active = int(round(frac * 15))
+    leds = []
+    for i in range(15):
+        if i < 5:
+            col = "#00D46A"  # green zone
+        elif i < 10:
+            col = "#FF3322"  # red zone
+        else:
+            col = "#9945FF"  # purple shift line
+        on = i < active
+        op = "1.0" if on else "0.15"
+        glow = f'filter="drop-shadow(0 0 3px {col})"' if on else ''
+        x = 4.5 + i * 7.4
+        leds.append(f'<rect x="{x:.1f}" y="2" width="5.5" height="11" rx="1.5" fill="{col}" opacity="{op}" {glow}/>')
+    led_svg = "".join(leds)
+    return f"""
+    <svg class="rpm-gauge" viewBox="0 0 118 15" width="100%" height="15" style="margin-top:6px;display:block;">
+      {led_svg}
+    </svg>
+    """
+
+
 def _attack_log_prefix(message: str) -> tuple[str, str]:
     """Map an attack-log message to a (css_class, label) prefix badge."""
     low = message.lower()
@@ -934,9 +1096,7 @@ _TERMINAL_PREFIX_COLOR = {
 
 
 def render_attack_terminal() -> None:
-    """Floating popup 'attack terminal' overlay + backdrop, shown while
-    st.session_state.show_terminal is True. Rendered at the end of the
-    fragment so it layers above the dashboard via fixed positioning."""
+    """Floating modal 'Attack Terminal' overlay with embedded close button inside."""
     entries = st.session_state.attack_log[:8]
     log_lines = ""
     for entry in entries:
@@ -948,50 +1108,59 @@ def render_attack_terminal() -> None:
             '<div style="margin-bottom:6px;font-size:12px;line-height:1.5;">'
             f'<span style="color:#555577;">{ts}</span>'
             f'<span style="color:{color};font-weight:bold;"> {label}</span>'
-            f'<span style="color:#8890AA;"> {message}</span>'
+            f'<span style="color:#C8D0E5;"> {message}</span>'
             "</div>"
         )
 
-    popup = _md(
-        f"""
-        <div style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
-            width:580px;max-height:340px;background:#050508;border:1px solid #E10600;
-            border-radius:8px;box-shadow:0 0 40px rgba(225,6,0,0.3),0 0 80px rgba(225,6,0,0.1);
-            z-index:9999;font-family:'Courier New',monospace;overflow:hidden;">
-            <div style="background:#1A1A2E;padding:8px 14px;display:flex;align-items:center;
-                justify-content:space-between;border-bottom:1px solid #E10600;">
-                <div style="display:flex;align-items:center;gap:8px;">
-                    <div style="width:10px;height:10px;border-radius:50%;background:#E10600;
-                        animation:livePulse 1.5s ease-in-out infinite;"></div>
-                    <span style="color:#E8E8F0;font-size:12px;font-weight:bold;
-                        letter-spacing:2px;">ATTACK TERMINAL</span>
-                </div>
-                <span style="color:#8890AA;font-size:11px;">secure_parser.py &mdash; UDP 20777</span>
-            </div>
-            <div style="padding:14px;max-height:240px;overflow-y:auto;background:#050508;
-                position:relative;">
-                <div style="position:absolute;top:0;left:0;width:100%;height:100%;
-                    background:repeating-linear-gradient(0deg,transparent,transparent 2px,
-                    rgba(0,212,106,0.012) 2px,rgba(0,212,106,0.012) 4px);pointer-events:none;"></div>
-                {log_lines}
-                <span style="animation:blink 1s step-end infinite;color:#00D46A;font-size:13px;">_</span>
-            </div>
-        </div>
-        """
-    )
-    st.markdown(popup, unsafe_allow_html=True)
+    # 1. Full-screen dark blurred backdrop
+    st.markdown('<div class="terminal-backdrop"></div>', unsafe_allow_html=True)
 
-    _, col2, _ = st.columns([3, 2, 3])
-    with col2:
-        if st.button("✕  Close", key="close_terminal_btn", use_container_width=True):
-            st.session_state.show_terminal = False
-            st.rerun()
+    # 2. Centered modal dialog card containing header, logs, and footer with close button
+    with st.container(key="terminal_modal_box"):
+        st.markdown(
+            _md(
+                f"""
+                <div class="terminal-modal-header">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <div class="live-dot" style="background:#E10600;box-shadow:0 0 10px #E10600;"></div>
+                        <span style="font-family:'Orbitron',sans-serif;font-size:12px;font-weight:900;letter-spacing:2px;color:#F5F5F5;">
+                            ATTACK EVENT MONITOR
+                        </span>
+                    </div>
+                    <span style="font-family:'Titillium Web',sans-serif;font-size:11px;color:#8A8A8A;letter-spacing:1px;">
+                        Target: <span style="color:#E10600;font-weight:700;">UDP 20777</span> (secure_parser.py)
+                    </span>
+                </div>
+                <div class="terminal-modal-body">
+                    <div class="term-scan"></div>
+                    {log_lines}
+                    <span class="cursor" style="color:#00D46A;font-weight:bold;animation:blink 1s step-end infinite;">_</span>
+                </div>
+                """
+            ),
+            unsafe_allow_html=True,
+        )
+
+        f_col1, f_col2 = st.columns([3, 1], gap="small", vertical_alignment="center")
+        with f_col1:
+            st.markdown(
+                '<div style="font-family:\'Titillium Web\',sans-serif;font-size:11px;color:#7A8299;'
+                'display:flex;align-items:center;gap:6px;padding-left:14px;">'
+                '<span style="color:#00D46A;font-size:10px;">●</span> Active mitigation: HMAC-SHA256 signature enforcement'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+        with f_col2:
+            if st.button("✕  Close", key="close_terminal_btn", use_container_width=True):
+                st.session_state.show_terminal = False
+                st.rerun()
 
 
 def render_control_bar(telemetry: TelemetryData) -> None:
     """Session info and the three spoofer.py attack triggers merged into one
     compact bar -- both were thin, low-content strips that didn't earn a
     full-width row each."""
+    track_name = telemetry.track_name or "Autodromo Nazionale Monza"
     with st.container(border=True, key="control_bar_card"):
         info_col, attack_col = st.columns([2, 3], gap="medium")
 
@@ -999,7 +1168,7 @@ def render_control_bar(telemetry: TelemetryData) -> None:
             st.markdown(
                 f"""
                 <div class="control-bar-info">
-                    <div class="item"><span class="label">Track</span><span class="value">{telemetry.track_name}</span></div>
+                    <div class="item"><span class="label">Circuit</span><span class="value">{track_name}</span></div>
                     <div class="item"><span class="label">Lap</span><span class="value accent">{telemetry.lap_number}</span></div>
                     <div class="item"><span class="label">Session</span><span class="value">{telemetry.session_time}</span></div>
                     <div class="item"><span class="label">Lap Time</span><span class="value">{telemetry.lap_time_current}</span></div>
@@ -1012,7 +1181,7 @@ def render_control_bar(telemetry: TelemetryData) -> None:
             btn1, btn2, btn3 = st.columns(3)
 
             with btn1:
-                if st.button("Replay attack", width="stretch"):
+                if st.button("↺  Replay attack", key="btn_replay", width="stretch"):
                     captured = [
                         build_full_packet(t=3.0, frame_id=9000),
                         build_full_packet(t=3.3, frame_id=9001),
@@ -1023,7 +1192,7 @@ def render_control_bar(telemetry: TelemetryData) -> None:
                     st.session_state.show_terminal = True
 
             with btn2:
-                if st.button("Spoof DRS open", width="stretch"):
+                if st.button("⚡  Spoof DRS open", key="btn_drs", width="stretch"):
                     base_packet = build_full_packet(t=0.0, frame_id=9100)
                     spoofed = field_modification_attack(base_packet, "drs", True)
                     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1032,7 +1201,7 @@ def render_control_bar(telemetry: TelemetryData) -> None:
                     st.session_state.show_terminal = True
 
             with btn3:
-                if st.button("Full injection", width="stretch"):
+                if st.button("⚠  Full injection", key="btn_inject", width="stretch"):
                     fake_data = TelemetryData(
                         speed=349.0, rpm=15000, gear=8, drs_status="OPEN",
                         throttle=100.0, brake=0.0,
@@ -1064,7 +1233,7 @@ def render_kpi_card(telemetry: TelemetryData, kind: str) -> None:
             f'<div class="stat-head"><span class="stat-icon">{_ICON_RPM}</span>'
             '<span class="stat-label">RPM</span></div>'
             f'<div class="stat-value">{telemetry.rpm:,}</div>'
-            f"{rpm_gauge_svg(telemetry.rpm)}"
+            f"{rpm_rev_lights_svg(telemetry.rpm)}"
             "</div>"
         )
     elif kind == "gear":
@@ -1152,6 +1321,18 @@ def render_track_map(telemetry: TelemetryData) -> None:
             unsafe_allow_html=True,
         )
 
+        sector_num = 1 if fraction < 0.333 else (2 if fraction < 0.666 else 3)
+        lap_pct = int(fraction * 100)
+        st.markdown(
+            f"""
+            <div style="display:flex;justify-content:space-between;margin-top:4px;padding:0 4px;font-family:'Rajdhani',sans-serif;font-size:0.75rem;color:#8A8A8A;letter-spacing:1px;">
+                <span>LAP DIST: <b style="color:#F5F5F5;">{telemetry.lap_distance:,.0f} m</b></span>
+                <span>SECTOR <b style="color:#FFD700;">{sector_num}</b> ({lap_pct}%)</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
         # Record this position so the next tick can draw it as part of the trail.
         st.session_state.position_history.append(fraction)
 
@@ -1224,7 +1405,15 @@ def render_throttle_chart(
 
 def render_tyres(telemetry: TelemetryData) -> None:
     with st.container(border=True, key="tyre_card"):
-        st.markdown('<div class="section-label">Tyre temperatures</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">'
+            '<span class="section-label" style="margin-bottom:0;">Tyre temperatures</span>'
+            '<span style="font-family:\'Rajdhani\',sans-serif;font-size:0.72rem;color:#8A8A8A;letter-spacing:1px;">'
+            'WINDOW: <b style="color:#00D46A;">80&ndash;100&deg;C</b>'
+            '</span>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
         temps = {
             "FL": telemetry.tyre_temp_fl,
             "FR": telemetry.tyre_temp_fr,
@@ -1236,10 +1425,10 @@ def render_tyres(telemetry: TelemetryData) -> None:
             _md(
                 f"""
                 <div class="tyre-svg-grid">
-                <span class="tyre-flat-label">Front</span>
+                <span class="tyre-flat-label">Front Axle</span>
                 {render_tyre_svg('fl', 'FL', temps['FL'])}
                 {render_tyre_svg('fr', 'FR', temps['FR'])}
-                <span class="tyre-flat-label">Rear</span>
+                <span class="tyre-flat-label">Rear Axle</span>
                 {render_tyre_svg('rl', 'RL', temps['RL'])}
                 {render_tyre_svg('rr', 'RR', temps['RR'])}
                 </div>
