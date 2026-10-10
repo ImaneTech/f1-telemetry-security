@@ -14,6 +14,7 @@ no official F1, team, or third-party logos/trademarks are used anywhere.
 from __future__ import annotations
 
 import math
+import re
 import socket
 import time
 from collections import deque
@@ -22,7 +23,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from config import ASSUMED_TRACK_LENGTH_M
+from config import ASSUMED_TRACK_LENGTH_M, DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
 from fake_sender import build_full_packet
 from parser import get_latest_telemetry
 from spoofer import field_modification_attack, full_injection_attack, replay_attack
@@ -43,8 +44,8 @@ DRS_GREEN = "#00E676"
 COLD_CYAN = "#22D3EE"
 HOT_ORANGE = "#FF9800"
 
-TARGET_HOST = "127.0.0.1"
-TARGET_PORT = 20777
+TARGET_HOST = DEFAULT_UDP_HOST
+TARGET_PORT = DEFAULT_UDP_PORT
 
 st.set_page_config(
     page_title="F1 Telemetry Security Research",
@@ -124,52 +125,100 @@ _ICON_FLAG = """
 # rather than left to the browser.
 # ---------------------------------------------------------------------------
 
-_TRACK_VIEWBOX_W = 460
-_TRACK_VIEWBOX_H = 200
-_TRACK_CENTER = (230.0, 100.0)
-_TRACK_BASE_RADIUS = 95.0
-_TRACK_ASPECT = 0.46  # flattened further to stay compact in a ~22%-width column
-# (harmonic multiple, amplitude, phase) -- layered sine perturbations of a
-# base circle radius. The low-frequency term makes two long "straights"
-# opposite each other; the higher-frequency terms add corner/chicane-like
-# kinks, without tracing any real circuit's layout.
-_TRACK_HARMONICS = [(2, 28.0, 0.4), (5, 14.0, 1.7), (3, 10.0, 3.2)]
-_TRACK_SAMPLE_COUNT = 720  # angular resolution of the marker lookup table
-_TRACK_DRAW_POINTS = 180  # points used to draw the outline (visual only)
+_TRACK_VIEWBOX_W = 400
+_TRACK_VIEWBOX_H = 300
+
+# Angular, technical circuit outline -- an original layout (not a real named
+# circuit): a long pit straight (left), a back straight (top), a top-right
+# chicane, a right-hand sweeper, a tight infield section, and a bottom
+# hairpin. Straights are L segments; corners are quadratic Q curves.
+_CIRCUIT_PATH = (
+    "M 60,240 L 60,80 Q 60,50 90,50 L 200,50 L 240,80 L 280,50 L 340,50 "
+    "Q 370,50 370,80 L 370,150 Q 370,170 350,170 L 300,170 Q 280,170 280,190 "
+    "L 280,220 Q 280,240 260,240 L 180,240 L 160,210 L 130,240 Z"
+)
+_TRACK_SAMPLE_COUNT = 200  # arc-length-uniform samples for the marker lookup
 
 
-def _track_point(theta: float) -> tuple[float, float]:
-    """One (x, y) point on the track loop at parametric angle theta."""
-    radius = _TRACK_BASE_RADIUS
-    for harmonic, amplitude, phase in _TRACK_HARMONICS:
-        radius += amplitude * math.sin(harmonic * theta + phase)
-    cx, cy = _TRACK_CENTER
-    x = cx + radius * math.cos(theta)
-    y = cy + radius * math.sin(theta) * _TRACK_ASPECT
-    return x, y
+def _md(html: str) -> str:
+    """Collapse an HTML/SVG block to a single line before it goes to st.markdown.
+
+    Streamlit renders markdown with a CommonMark parser: a blank (or
+    whitespace-only) line terminates a raw-HTML block, after which the rest is
+    shown as literal text. Helper functions here return strings padded with
+    leading/trailing newlines, so splicing several of them into one f-string
+    produces whitespace-only lines *between* the sub-SVGs -- which is exactly
+    what made raw <div>/</span> tags appear on screen. Dropping blank lines and
+    joining the rest with single spaces (so attributes split across source
+    lines don't run together) yields one continuous, valid raw-HTML line.
+    """
+    return " ".join(
+        stripped for line in html.splitlines() if (stripped := line.strip())
+    )
+
+
+def _flatten_circuit(path: str, curve_samples: int = 24) -> list[tuple[float, float]]:
+    """Flatten the circuit path (absolute M/L/Q/Z commands) into a dense
+    polyline of (x, y) points, sampling each quadratic Q curve so corners
+    are represented smoothly for arc-length measurement."""
+    tokens = re.findall(r"[MLQZ]|-?\d+\.?\d*", path)
+    points: list[tuple[float, float]] = []
+    cur = start = (0.0, 0.0)
+    i = 0
+    while i < len(tokens):
+        cmd = tokens[i]
+        i += 1
+        if cmd == "M":
+            cur = (float(tokens[i]), float(tokens[i + 1])); i += 2
+            start = cur
+            points.append(cur)
+        elif cmd == "L":
+            cur = (float(tokens[i]), float(tokens[i + 1])); i += 2
+            points.append(cur)
+        elif cmd == "Q":
+            cx, cy = float(tokens[i]), float(tokens[i + 1])
+            x, y = float(tokens[i + 2]), float(tokens[i + 3]); i += 4
+            for s in range(1, curve_samples + 1):
+                t = s / curve_samples
+                bx = (1 - t) ** 2 * cur[0] + 2 * (1 - t) * t * cx + t * t * x
+                by = (1 - t) ** 2 * cur[1] + 2 * (1 - t) * t * cy + t * t * y
+                points.append((bx, by))
+            cur = (x, y)
+        elif cmd == "Z":
+            points.append(start)
+            cur = start
+    return points
 
 
 def _build_track_lookup() -> list[tuple[float, float, float]]:
-    """Precompute (cumulative_fraction, x, y) samples around the loop,
-    spaced evenly by arc length (not by raw angle) so a lap_distance
-    fraction maps to a visually constant speed around the track."""
-    raw_points = [
-        _track_point(2 * math.pi * i / _TRACK_SAMPLE_COUNT)
-        for i in range(_TRACK_SAMPLE_COUNT)
-    ]
-    raw_points.append(raw_points[0])  # close the loop
-
-    seg_lengths = [
+    """Resample the circuit outline into _TRACK_SAMPLE_COUNT points spaced
+    evenly by arc length, as (cumulative_fraction, x, y) -- so a lap-distance
+    fraction maps to a visually constant speed around the circuit."""
+    poly = _flatten_circuit(_CIRCUIT_PATH)
+    seg = [
         math.hypot(x1 - x0, y1 - y0)
-        for (x0, y0), (x1, y1) in zip(raw_points, raw_points[1:])
+        for (x0, y0), (x1, y1) in zip(poly, poly[1:])
     ]
-    total_length = sum(seg_lengths)
+    total = sum(seg) or 1.0
+    cum = [0.0]
+    for s in seg:
+        cum.append(cum[-1] + s)
 
     lookup: list[tuple[float, float, float]] = []
-    cumulative = 0.0
-    for (x, y), seg_len in zip(raw_points, seg_lengths):
-        lookup.append((cumulative / total_length, x, y))
-        cumulative += seg_len
+    for k in range(_TRACK_SAMPLE_COUNT):
+        target = total * k / _TRACK_SAMPLE_COUNT
+        j = 0
+        while j < len(seg) and cum[j + 1] < target:
+            j += 1
+        if j >= len(seg):
+            x, y = poly[-1]
+        else:
+            seg_frac = (target - cum[j]) / seg[j] if seg[j] else 0.0
+            x0, y0 = poly[j]
+            x1, y1 = poly[j + 1]
+            x = x0 + (x1 - x0) * seg_frac
+            y = y0 + (y1 - y0) * seg_frac
+        lookup.append((k / _TRACK_SAMPLE_COUNT, x, y))
     return lookup
 
 
@@ -192,14 +241,19 @@ def _track_marker_position(fraction: float) -> tuple[float, float]:
 
 
 def _track_outline_path() -> str:
-    """SVG path 'd' string for the closed-loop track outline, sampled from
-    the same _track_point function that drives the marker lookup table."""
-    points = [
-        _track_point(2 * math.pi * i / _TRACK_DRAW_POINTS)
-        for i in range(_TRACK_DRAW_POINTS)
-    ]
-    tail = " ".join(f"L {x:.1f} {y:.1f}" for x, y in points[1:])
-    return f"M {points[0][0]:.1f} {points[0][1]:.1f} {tail} Z"
+    """SVG path 'd' string for the circuit outline -- drawn directly, so its
+    Q-curve corners render smoothly while the straights stay sharp."""
+    return _CIRCUIT_PATH
+
+
+def _track_sector_path(frac_lo: float, frac_hi: float) -> str:
+    """SVG path 'd' for the arc-length segment of the loop between two lap
+    fractions, taken from the precomputed _TRACK_LOOKUP samples."""
+    pts = [(x, y) for f, x, y in _TRACK_LOOKUP if frac_lo <= f <= frac_hi]
+    if not pts:
+        return ""
+    tail = " ".join(f"L {x:.1f} {y:.1f}" for x, y in pts[1:])
+    return f"M {pts[0][0]:.1f} {pts[0][1]:.1f} {tail}"
 
 
 def inject_custom_css() -> None:
@@ -221,17 +275,35 @@ def inject_custom_css() -> None:
 
         #MainMenu, footer, header[data-testid="stHeader"] { background: transparent; }
 
+        /* Full-page-height layout: fill the viewport, no empty band at the
+           bottom. The main container is a flex column; the root vertical block
+           stretches to consume the remaining height. */
+        .main .block-container {
+            height: 100vh !important;
+            max-height: 100vh !important;
+            overflow: hidden !important;
+            padding-bottom: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+        }
+        section[data-testid="stMain"] {
+            height: 100vh;
+            overflow: hidden;
+        }
         div[data-testid="stMainBlockContainer"] {
             max-width: 100%;
-            padding: 0.8rem 2rem 1rem;
+            height: 100vh;
+            max-height: 100vh;
+            overflow: hidden;
+            padding: 0.5rem 1.5rem 0;
+            display: flex;
+            flex-direction: column;
         }
 
-        /* Streamlit inserts its own ~1rem gap between top-level elements
-           (and between column children) on top of any margin set on our own
-           inner divs below -- tighten that shared gap too, or the explicit
-           section margin-bottom reductions below are only half the story. */
+        /* Tighten the default gap and let the root vertical block stretch. */
         div[data-testid="stVerticalBlock"] {
             gap: 0.5rem;
+            flex: 1;
         }
 
         @keyframes fadeInDown {
@@ -257,6 +329,37 @@ def inject_custom_css() -> None:
         @keyframes valueSnap {
             0% { opacity: 0.45; transform: translateY(2px) scale(0.97); filter: brightness(1.6); }
             100% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); }
+        }
+        @keyframes scanline {
+            0% { transform: translateY(-100%); opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { transform: translateY(800%); opacity: 0; }
+        }
+        @keyframes throughput {
+            0% { width: 0%; }
+            100% { width: 100%; }
+        }
+        @keyframes spinTyre {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+        @keyframes radarSweep {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes borderRotate {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        @keyframes titleFlicker {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.85; }
         }
 
         /* Broadcast header bar */
@@ -297,6 +400,7 @@ def inject_custom_css() -> None:
             letter-spacing: 2px;
             color: #F5F5F5;
             margin: 0;
+            animation: titleFlicker 4s ease-in-out infinite;
         }
         .f1-header h1 span { color: #E10600; }
         .f1-header p {
@@ -370,18 +474,72 @@ def inject_custom_css() -> None:
             .kpi-grid { grid-template-columns: 1fr; }
         }
         .stat-card {
+            position: relative;
             background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%);
             border: 1px solid #2A2A2A;
             border-radius: 10px;
-            padding: 10px 14px;
+            padding: 18px 16px;
+            min-height: 80px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
             transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
             animation: fadeIn 0.6s ease-out;
+        }
+        /* Animated gradient border ring (moving highlight, not a full rotation
+           -- avoids the corner-poke a rotating conic square would cause). */
+        .stat-card::before {
+            content: "";
+            position: absolute;
+            inset: -1px;
+            border-radius: 11px;
+            z-index: -1;
+            background: linear-gradient(90deg, #E10600, #1C1C1C, #E10600);
+            background-size: 300% 300%;
+            animation: borderRotate 3s ease infinite;
+            pointer-events: none;
+        }
+        .stat-card.drs-active::before {
+            background: linear-gradient(90deg, #00D46A, #0F1E15, #00D46A);
+            background-size: 300% 300%;
         }
         .stat-card:hover {
             transform: translateY(-2px);
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
             border-color: #444;
+        }
+        .speed-bar-track {
+            margin-top: 6px;
+            height: 3px;
+            background: #1C1C1C;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+        .speed-bar-fill {
+            height: 100%;
+            background: linear-gradient(to right, #E10600, #FF6B35);
+            border-radius: 2px;
+            transition: width 0.8s ease;
+        }
+        .rpm-gauge { display: block; margin-top: 4px; }
+
+        /* Uniform KPI cards: identical fixed size regardless of content so the
+           Speed / RPM / Gear / DRS cards line up in Row 1. */
+        .stat-card {
+            min-height: 110px !important;
+            max-height: 110px !important;
+            height: 110px !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+            padding: 14px 16px !important;
+            box-sizing: border-box !important;
+        }
+        .stat-value {
+            font-size: 1.9rem !important;
+            line-height: 1.1 !important;
+        }
+        .stat-label {
+            font-size: 0.7rem !important;
+            margin-bottom: 4px !important;
         }
         .stat-head {
             display: flex;
@@ -402,7 +560,7 @@ def inject_custom_css() -> None:
         .stat-value {
             font-family: 'Orbitron', sans-serif;
             font-weight: 900;
-            font-size: 1.4rem;
+            font-size: 2rem;
             color: #F5F5F5;
             letter-spacing: 0.5px;
             animation: valueSnap 0.5s ease-out;
@@ -435,7 +593,7 @@ def inject_custom_css() -> None:
             background: linear-gradient(160deg, #1C1C1C 0%, #141414 100%) !important;
             border: 1px solid #2A2A2A !important;
             border-radius: 12px !important;
-            padding: 10px 14px !important;
+            padding: 16px 18px !important;
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
             transition: transform 0.2s ease, box-shadow 0.2s ease;
         }
@@ -473,8 +631,18 @@ def inject_custom_css() -> None:
             transform: translateY(-2px);
             box-shadow: 0 5px 14px rgba(0, 0, 0, 0.3);
         }
-        .track-map-svg { display: block; width: 100%; height: auto; margin: 2px auto 0; }
+        .track-map-svg { display: block; width: 100%; height: 130px; margin: 2px auto 0; }
         .track-marker-glow { animation: livePulse 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+        @keyframes lapResetPulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+        .lap-reset-pulse {
+            animation: lapResetPulse 0.9s ease-in-out;
+            transform-box: fill-box;
+            transform-origin: center;
+        }
 
         /* Tyre section -- flat 2x2 grid of readout cards, no car diagram */
         .st-key-tyre_card {
@@ -505,7 +673,7 @@ def inject_custom_css() -> None:
             background: #1C1C1C;
             border: 1px solid #2A2A2A;
             border-radius: 10px;
-            padding: 10px 8px;
+            padding: 14px 10px;
             text-align: center;
             transition: transform 0.2s ease, box-shadow 0.2s ease;
         }
@@ -527,24 +695,102 @@ def inject_custom_css() -> None:
         }
         .tyre-val {
             font-family: 'Rajdhani', sans-serif;
-            font-size: 1.15rem;
+            font-size: 1.3rem;
             font-weight: 700;
             animation: valueSnap 0.5s ease-out;
         }
-
-        .event-log {
-            font-family: 'Titillium Web', sans-serif;
-            font-size: 0.8rem;
-            color: #8A8A8A;
-            max-height: 110px;
-            overflow-y: auto;
-            margin-top: 8px;
-            padding-top: 8px;
-            border-top: 1px solid #2A2A2A;
+        /* SVG circular tyre displays */
+        .tyre-svg-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            justify-items: center;
         }
-        .event-log .entry {
-            padding: 4px 0;
-            color: #E10600;
+        .tyre-svg-grid .tyre-flat-label { grid-column: 1 / -1; }
+        .tyre-svg { display: block; width: 150px; height: 150px; max-width: 150px; }
+
+        /* Terminal-style attack event log */
+        .term-log {
+            position: relative;
+            background: #050508;
+            border: 1px solid #1C1C2E;
+            border-radius: 6px;
+            padding: 12px;
+            margin-top: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            color: #9AA0B5;
+            max-height: 120px;
+            overflow-y: auto;
+        }
+        .term-log .scan {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: repeating-linear-gradient(0deg, transparent, transparent 2px,
+                rgba(0, 212, 106, 0.015) 2px, rgba(0, 212, 106, 0.015) 4px);
+            pointer-events: none;
+            z-index: 1;
+        }
+        .term-log .line { position: relative; z-index: 2; white-space: nowrap; }
+        .term-log .pfx-field { color: #FF8C00; }
+        .term-log .pfx-replay { color: #FFD700; }
+        .term-log .pfx-inject { color: #E10600; }
+        .term-log .pfx-hmac { color: #00D46A; }
+        .term-log .ts { color: #566080; }
+        .term-log .cursor {
+            position: relative;
+            z-index: 2;
+            color: #00D46A;
+            animation: blink 1s step-end infinite;
+        }
+        @keyframes typing { from { width: 0; } to { width: 100%; } }
+        .term-log .line.newest {
+            display: inline-block;
+            overflow: hidden;
+            white-space: nowrap;
+            max-width: 100%;
+            animation: typing 0.3s steps(40, end);
+        }
+
+        /* Sequential entrance stagger for the main content (first paint only) */
+        .entrance div[data-testid="stHorizontalBlock"] > div:nth-child(1) {
+            animation: fadeInDown 0.5s ease-out both;
+            animation-delay: 0.05s;
+        }
+        .entrance div[data-testid="stHorizontalBlock"] > div:nth-child(2) {
+            animation: fadeInDown 0.5s ease-out both;
+            animation-delay: 0.2s;
+        }
+        .entrance div[data-testid="stHorizontalBlock"] > div:nth-child(3) {
+            animation: fadeInDown 0.5s ease-out both;
+            animation-delay: 0.35s;
+        }
+
+        /* Close button for the floating attack terminal. Scoped by its
+           st-key wrapper (same reliable hook used for the cards above) and
+           kept in normal flow -- small, red, centred -- NOT position:fixed,
+           which previously stretched it into a full-width red rectangle. */
+        .st-key-close_terminal_btn button {
+            background: #E10600 !important;
+            color: white !important;
+            border: none !important;
+            border-radius: 4px !important;
+            padding: 4px 16px !important;
+            font-size: 12px !important;
+            font-weight: bold !important;
+            max-width: 120px !important;
+            min-height: 28px !important;
+            height: 28px !important;
+            margin: 0 auto !important;
+            display: block !important;
+            position: relative !important;
+            z-index: 10000 !important;
+            cursor: pointer !important;
+        }
+        .st-key-close_terminal_btn button:hover {
+            background: #FF3322 !important;
         }
         </style>
         """,
@@ -580,6 +826,168 @@ def tyre_color(temp_c: float) -> str:
     return BRAND_RED  # overheating
 
 
+# SVG tyre display colour bands (blue -> green -> orange -> red), plus a
+# darker companion shade used to tint the tyre's inner zone for depth.
+_TYRE_SVG_DARK = {
+    "#4488FF": "#12305E",
+    "#00D46A": "#064A2A",
+    "#FF8C00": "#5E3300",
+    "#E10600": "#4A0200",
+}
+
+
+def tyre_svg_color(temp_c: float) -> str:
+    if temp_c < 70:
+        return "#4488FF"  # cold
+    if temp_c < 95:
+        return "#00D46A"  # optimal
+    if temp_c < 110:
+        return "#FF8C00"  # hot
+    return "#E10600"  # overheating
+
+
+def render_tyre_svg(tyre_id: str, label: str, temp_c: float) -> str:
+    """One circular, temperature-coloured SVG tyre (viewed from above) with a
+    3D radial highlight and a slowly rotating tread marker."""
+    color = tyre_svg_color(temp_c)
+    color_dark = _TYRE_SVG_DARK[color]
+    return f"""
+    <svg class="tyre-svg" viewBox="0 0 120 120">
+      <defs>
+        <radialGradient id="highlight_{tyre_id}" cx="35%" cy="35%">
+          <stop offset="0%" stop-color="white" stop-opacity="0.12"/>
+          <stop offset="100%" stop-color="black" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <circle cx="60" cy="60" r="55" fill="#1A1A2A" stroke="#333" stroke-width="2"/>
+      <circle cx="60" cy="60" r="45" fill="none" stroke="{color}" stroke-width="12" opacity="0.8"/>
+      <circle cx="60" cy="60" r="28" fill="{color_dark}" opacity="0.3"/>
+      <circle cx="60" cy="60" r="55" fill="url(#highlight_{tyre_id})"/>
+      <text x="60" y="56" text-anchor="middle" fill="#E8E8F0"
+            font-family="Orbitron" font-size="16" font-weight="bold">{temp_c:.0f}&deg;C</text>
+      <text x="60" y="74" text-anchor="middle" fill="#8890AA"
+            font-family="Rajdhani" font-size="11">{label}</text>
+    </svg>
+    """
+
+
+def rpm_gauge_svg(rpm: int, max_rpm: int = 15000) -> str:
+    """Small semicircular arc gauge filled proportionally to rpm/max_rpm,
+    turning red above 12000 rpm."""
+    frac = max(0.0, min(1.0, rpm / max_rpm))
+    # Semicircle path from left to right, radius 50, centre (60, 52).
+    circumference = math.pi * 50  # length of the semicircle arc
+    dash = circumference * frac
+    color = BRAND_RED if rpm > 12000 else BRAND_GREEN
+    return f"""
+    <svg class="rpm-gauge" viewBox="0 0 120 58" width="100%" height="30">
+      <path d="M 10 52 A 50 50 0 0 1 110 52" fill="none" stroke="#1C1C1C" stroke-width="6"
+            stroke-linecap="round"/>
+      <path d="M 10 52 A 50 50 0 0 1 110 52" fill="none" stroke="{color}" stroke-width="6"
+            stroke-linecap="round" stroke-dasharray="{dash:.1f} {circumference:.1f}"/>
+    </svg>
+    """
+
+
+def _attack_log_prefix(message: str) -> tuple[str, str]:
+    """Map an attack-log message to a (css_class, label) prefix badge."""
+    low = message.lower()
+    if "hmac" in low or "reject" in low:
+        return "pfx-hmac", "[HMAC REJECT]"
+    if "replay" in low:
+        return "pfx-replay", "[REPLAY]"
+    if "injection" in low:
+        return "pfx-inject", "[INJECTION]"
+    if "field" in low or "drs" in low:
+        return "pfx-field", "[FIELD MOD]"
+    return "pfx-field", "[EVENT]"
+
+
+def _render_attack_log_html(entries: list[str], newest: bool = False) -> str:
+    """Render the attack log as terminal-style HTML with colour-coded prefixes,
+    a scanline overlay, and a blinking cursor on the most recent line."""
+    lines = []
+    for i, entry in enumerate(entries):
+        # Entries look like "[HH:MM:SS] message".
+        ts, _, rest = entry.partition("] ")
+        ts = ts.lstrip("[")
+        css_class, label = _attack_log_prefix(rest)
+        newest_cls = " newest" if (i == 0 and newest) else ""
+        lines.append(
+            f'<div class="line{newest_cls}"><span class="ts">{ts}</span> '
+            f'<span class="{css_class}">{label}</span> {rest}</div>'
+        )
+    body = "".join(lines)
+    return (
+        '<div class="term-log"><div class="scan"></div>'
+        f'{body}<span class="cursor">_</span></div>'
+    )
+
+
+# Prefix badge colour per attack type, for the floating terminal popup.
+_TERMINAL_PREFIX_COLOR = {
+    "pfx-replay": "#FFD700",
+    "pfx-field": "#FF8C00",
+    "pfx-inject": "#E10600",
+    "pfx-hmac": "#00D46A",
+}
+
+
+def render_attack_terminal() -> None:
+    """Floating popup 'attack terminal' overlay + backdrop, shown while
+    st.session_state.show_terminal is True. Rendered at the end of the
+    fragment so it layers above the dashboard via fixed positioning."""
+    entries = st.session_state.attack_log[:8]
+    log_lines = ""
+    for entry in entries:
+        ts, _, message = entry.partition("] ")
+        ts = ts.lstrip("[")
+        css_class, label = _attack_log_prefix(message)
+        color = _TERMINAL_PREFIX_COLOR.get(css_class, "#FF8C00")
+        log_lines += (
+            '<div style="margin-bottom:6px;font-size:12px;line-height:1.5;">'
+            f'<span style="color:#555577;">{ts}</span>'
+            f'<span style="color:{color};font-weight:bold;"> {label}</span>'
+            f'<span style="color:#8890AA;"> {message}</span>'
+            "</div>"
+        )
+
+    popup = _md(
+        f"""
+        <div style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+            width:580px;max-height:340px;background:#050508;border:1px solid #E10600;
+            border-radius:8px;box-shadow:0 0 40px rgba(225,6,0,0.3),0 0 80px rgba(225,6,0,0.1);
+            z-index:9999;font-family:'Courier New',monospace;overflow:hidden;">
+            <div style="background:#1A1A2E;padding:8px 14px;display:flex;align-items:center;
+                justify-content:space-between;border-bottom:1px solid #E10600;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <div style="width:10px;height:10px;border-radius:50%;background:#E10600;
+                        animation:livePulse 1.5s ease-in-out infinite;"></div>
+                    <span style="color:#E8E8F0;font-size:12px;font-weight:bold;
+                        letter-spacing:2px;">ATTACK TERMINAL</span>
+                </div>
+                <span style="color:#8890AA;font-size:11px;">secure_parser.py &mdash; UDP 20777</span>
+            </div>
+            <div style="padding:14px;max-height:240px;overflow-y:auto;background:#050508;
+                position:relative;">
+                <div style="position:absolute;top:0;left:0;width:100%;height:100%;
+                    background:repeating-linear-gradient(0deg,transparent,transparent 2px,
+                    rgba(0,212,106,0.012) 2px,rgba(0,212,106,0.012) 4px);pointer-events:none;"></div>
+                {log_lines}
+                <span style="animation:blink 1s step-end infinite;color:#00D46A;font-size:13px;">_</span>
+            </div>
+        </div>
+        """
+    )
+    st.markdown(popup, unsafe_allow_html=True)
+
+    _, col2, _ = st.columns([3, 2, 3])
+    with col2:
+        if st.button("✕  Close", key="close_terminal_btn", use_container_width=True):
+            st.session_state.show_terminal = False
+            st.rerun()
+
+
 def render_control_bar(telemetry: TelemetryData) -> None:
     """Session info and the three spoofer.py attack triggers merged into one
     compact bar -- both were thin, low-content strips that didn't earn a
@@ -612,6 +1020,7 @@ def render_control_bar(telemetry: TelemetryData) -> None:
                     ]
                     replay_attack(captured, TARGET_HOST, TARGET_PORT)
                     log_event("Replay attack: resent 3 stale packets")
+                    st.session_state.show_terminal = True
 
             with btn2:
                 if st.button("Spoof DRS open", width="stretch"):
@@ -620,6 +1029,7 @@ def render_control_bar(telemetry: TelemetryData) -> None:
                     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                     sock.sendto(spoofed, (TARGET_HOST, TARGET_PORT))
                     log_event("Field modification: forced DRS OPEN via single-byte tamper")
+                    st.session_state.show_terminal = True
 
             with btn3:
                 if st.button("Full injection", width="stretch"):
@@ -631,43 +1041,53 @@ def render_control_bar(telemetry: TelemetryData) -> None:
                     )
                     full_injection_attack(TARGET_HOST, TARGET_PORT, fake_data)
                     log_event("Full injection: sent fully synthetic packet (349 km/h, DRS open, 140C tyres)")
-
-            if st.session_state.attack_log:
-                log_html = "".join(f'<div class="entry">{e}</div>' for e in st.session_state.attack_log)
-                st.markdown(f'<div class="event-log">{log_html}</div>', unsafe_allow_html=True)
+                    st.session_state.show_terminal = True
 
 
-def render_kpi_row(telemetry: TelemetryData) -> None:
-    gear_display = "N" if telemetry.gear == 0 else str(telemetry.gear)
-    drs_state = telemetry.drs_status.lower()
-    drs_label = telemetry.drs_status
+def render_kpi_card(telemetry: TelemetryData, kind: str) -> None:
+    """Render a single KPI stat card (speed / rpm / gear / drs). Same markup,
+    classes, icons, speed bar and RPM arc as before -- just one card at a time
+    so each can live in its own column of the Row 1 layout."""
+    if kind == "speed":
+        speed_pct = min(100, (telemetry.speed / 380) * 100)
+        html = (
+            '<div class="stat-card">'
+            f'<div class="stat-head"><span class="stat-icon">{_ICON_SPEED}</span>'
+            '<span class="stat-label">Speed</span></div>'
+            f'<div class="stat-value">{telemetry.speed:.0f}<span class="stat-unit">km/h</span></div>'
+            f'<div class="speed-bar-track"><div class="speed-bar-fill" style="width:{speed_pct:.1f}%;"></div></div>'
+            "</div>"
+        )
+    elif kind == "rpm":
+        html = (
+            '<div class="stat-card">'
+            f'<div class="stat-head"><span class="stat-icon">{_ICON_RPM}</span>'
+            '<span class="stat-label">RPM</span></div>'
+            f'<div class="stat-value">{telemetry.rpm:,}</div>'
+            f"{rpm_gauge_svg(telemetry.rpm)}"
+            "</div>"
+        )
+    elif kind == "gear":
+        gear_display = "N" if telemetry.gear == 0 else str(telemetry.gear)
+        html = (
+            '<div class="stat-card">'
+            f'<div class="stat-head"><span class="stat-icon">{_ICON_GEAR}</span>'
+            '<span class="stat-label">Gear</span></div>'
+            f'<div class="stat-value">{gear_display}</div>'
+            "</div>"
+        )
+    else:  # drs
+        drs_state = telemetry.drs_status.lower()
+        drs_active = "drs-active" if telemetry.drs_status == "OPEN" else ""
+        html = (
+            f'<div class="stat-card drs-card {drs_state} {drs_active}">'
+            f'<div class="stat-head"><span class="stat-icon">{_ICON_DRS}</span>'
+            '<span class="stat-label">DRS</span></div>'
+            f'<div class="stat-value">{telemetry.drs_status}</div>'
+            "</div>"
+        )
 
-    st.markdown(
-        f"""
-        <div class="kpi-grid">
-            <div class="stat-card">
-                <div class="stat-head"><span class="stat-icon">{_ICON_SPEED}</span><span class="stat-label">Speed</span></div>
-                <div class="stat-value">{telemetry.speed:.0f}<span class="stat-unit">km/h</span></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-head"><span class="stat-icon">{_ICON_RPM}</span><span class="stat-label">RPM</span></div>
-                <div class="stat-value">{telemetry.rpm:,}</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-head"><span class="stat-icon">{_ICON_GEAR}</span><span class="stat-label">Gear</span></div>
-                <div class="stat-value">{gear_display}</div>
-            </div>
-            <div class="stat-card drs-card {drs_state}">
-                <div class="stat-head">
-                    <span class="stat-icon">{_ICON_DRS}</span>
-                    <span class="stat-label">DRS</span>
-                </div>
-                <div class="stat-value">{drs_label}</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown(_md(html), unsafe_allow_html=True)
 
 
 def render_track_map(telemetry: TelemetryData) -> None:
@@ -677,10 +1097,36 @@ def render_track_map(telemetry: TelemetryData) -> None:
     with st.container(border=True, key="track_map_card"):
         st.markdown('<div class="section-label">Track Position</div>', unsafe_allow_html=True)
 
-        fraction = telemetry.lap_distance / ASSUMED_TRACK_LENGTH_M
+        fraction = (telemetry.lap_distance / ASSUMED_TRACK_LENGTH_M) % 1.0
         marker_x, marker_y = _track_marker_position(fraction)
         marker_color = DRS_GREEN if telemetry.drs_status == "OPEN" else BRAND_RED
         track_path = _track_outline_path()
+
+        # Motion trail: last few positions, oldest -> newest (excludes current).
+        history = st.session_state.position_history
+        trail_svg = ""
+        n = len(history)
+        for i, past_frac in enumerate(history):
+            gx, gy = _track_marker_position(past_frac)
+            # Older = smaller and more transparent.
+            depth = (i + 1) / (n + 1)  # 0 (oldest) .. ->1 (newest)
+            r = 2 + depth * 4  # 2px -> ~6px
+            op = 0.05 + depth * 0.45  # 0.05 -> ~0.5
+            trail_svg += (
+                f'<circle cx="{gx:.1f}" cy="{gy:.1f}" r="{r:.1f}" '
+                f'fill="{BRAND_RED}" opacity="{op:.2f}"/>'
+            )
+
+        # Pulse the marker for one tick when a new lap is detected.
+        pulse_class = "track-marker-glow"
+        if telemetry.lap_number != st.session_state.get("last_lap_number"):
+            pulse_class = "track-marker-glow lap-reset-pulse"
+        st.session_state.last_lap_number = telemetry.lap_number
+
+        # Sector colour zones (arc-length thirds): white / yellow / purple.
+        sector1 = _track_sector_path(0.0, 1 / 3)
+        sector2 = _track_sector_path(1 / 3, 2 / 3)
+        sector3 = _track_sector_path(2 / 3, 1.0)
 
         st.markdown(
             f"""
@@ -688,16 +1134,26 @@ def render_track_map(telemetry: TelemetryData) -> None:
                  width="100%" fill="none">
                 <path d="{track_path}" stroke="#333" stroke-width="11"
                       stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="{sector1}" stroke="#F5F5F5" stroke-width="2.5" opacity="0.7"
+                      stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="{sector2}" stroke="#FFD700" stroke-width="2.5" opacity="0.7"
+                      stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="{sector3}" stroke="#9D4EDD" stroke-width="2.5" opacity="0.7"
+                      stroke-linejoin="round" stroke-linecap="round"/>
                 <path d="{track_path}" stroke="#161616" stroke-width="4"
                       stroke-dasharray="2 9" stroke-linejoin="round" stroke-linecap="round"/>
-                <circle class="track-marker-glow" cx="{marker_x:.1f}" cy="{marker_y:.1f}"
+                {trail_svg}
+                <circle class="{pulse_class}" cx="{marker_x:.1f}" cy="{marker_y:.1f}"
                         r="15" fill="{marker_color}" opacity="0.28"/>
-                <circle cx="{marker_x:.1f}" cy="{marker_y:.1f}" r="6.5" fill="{marker_color}"
+                <circle cx="{marker_x:.1f}" cy="{marker_y:.1f}" r="8" fill="{marker_color}"
                         stroke="#0A0A0A" stroke-width="1.5"/>
             </svg>
             """,
             unsafe_allow_html=True,
         )
+
+        # Record this position so the next tick can draw it as part of the trail.
+        st.session_state.position_history.append(fraction)
 
 
 def _dark_chart(chart: alt.Chart) -> alt.Chart:
@@ -715,14 +1171,8 @@ def _dark_chart(chart: alt.Chart) -> alt.Chart:
     )
 
 
-def render_charts(
-    speed_hist: deque[float], throttle_hist: deque[float], brake_hist: deque[float]
-) -> None:
-    """Speed and throttle/brake charts, stacked vertically -- meant to be
-    called inside the center column of live_dashboard's three-column
-    layout. Both chart height and the column's own width (narrower than a
-    two-column layout would give) keep these from visually dominating the
-    page."""
+def render_speed_chart(speed_hist: deque[float]) -> None:
+    """Speed history area+line chart -- one Row 2 column."""
     with st.container(border=True, key="speed_chart_card"):
         st.markdown('<div class="section-label">Speed (km/h)</div>', unsafe_allow_html=True)
         df = pd.DataFrame({"idx": range(len(speed_hist)), "Speed": list(speed_hist)})
@@ -743,9 +1193,14 @@ def render_charts(
             opacity=0.35,
         )
         line = base.mark_line(color=BRAND_RED, strokeWidth=2.5)
-        chart = _dark_chart((area + line).properties(height=150))
+        chart = _dark_chart((area + line).properties(height=340))
         st.altair_chart(chart, width="stretch", theme=None)
 
+
+def render_throttle_chart(
+    throttle_hist: deque[float], brake_hist: deque[float]
+) -> None:
+    """Throttle/brake history line chart -- one Row 2 column."""
     with st.container(border=True, key="throttle_chart_card"):
         st.markdown('<div class="section-label">Throttle / brake (%)</div>', unsafe_allow_html=True)
         df = pd.DataFrame(
@@ -763,7 +1218,7 @@ def render_charts(
                 scale=alt.Scale(domain=["Throttle", "Brake"], range=[BRAND_GREEN, BRAND_RED]),
                 legend=alt.Legend(title=None, orient="top", labelColor="#8A8A8A", labelFont="Titillium Web"),
             ),
-        ).properties(height=150)
+        ).properties(height=340)
         st.altair_chart(_dark_chart(chart), width="stretch", theme=None)
 
 
@@ -777,26 +1232,19 @@ def render_tyres(telemetry: TelemetryData) -> None:
             "RR": telemetry.tyre_temp_rr,
         }
 
-        def box(pos: str) -> str:
-            color = tyre_color(temps[pos])
-            return (
-                f'<div class="tyre-box" style="border-color:{color}55;">'
-                f'<span class="tyre-pos">{_ICON_TYRE}{pos}</span>'
-                f'<span class="tyre-val" style="color:{color};">{temps[pos]:.0f}&deg;C</span>'
-                "</div>"
-            )
-
         st.markdown(
-            f"""
-            <div class="tyre-flat-grid">
+            _md(
+                f"""
+                <div class="tyre-svg-grid">
                 <span class="tyre-flat-label">Front</span>
-                {box('FL')}
-                {box('FR')}
+                {render_tyre_svg('fl', 'FL', temps['FL'])}
+                {render_tyre_svg('fr', 'FR', temps['FR'])}
                 <span class="tyre-flat-label">Rear</span>
-                {box('RL')}
-                {box('RR')}
-            </div>
-            """,
+                {render_tyre_svg('rl', 'RL', temps['RL'])}
+                {render_tyre_svg('rr', 'RR', temps['RR'])}
+                </div>
+                """
+            ),
             unsafe_allow_html=True,
         )
 
@@ -815,6 +1263,12 @@ if "speed_history" not in st.session_state:
 if "attack_log" not in st.session_state:
     st.session_state.attack_log = []
 
+if "position_history" not in st.session_state:
+    st.session_state.position_history = deque(maxlen=5)
+
+if "show_terminal" not in st.session_state:
+    st.session_state.show_terminal = False
+
 
 @st.fragment(run_every="1s")
 def live_dashboard() -> None:
@@ -826,18 +1280,33 @@ def live_dashboard() -> None:
 
     render_control_bar(telemetry)
 
-    left_col, center_col, right_col = st.columns([22, 45, 33], gap="medium")
-    with left_col:
+    # Row 1: track map + the four KPI cards on one horizontal line.
+    r1 = st.columns([2, 1, 1, 1, 1], gap="medium")
+    with r1[0]:
         render_track_map(telemetry)
-        render_kpi_row(telemetry)
-    with center_col:
-        render_charts(
-            st.session_state.speed_history,
+    with r1[1]:
+        render_kpi_card(telemetry, "speed")
+    with r1[2]:
+        render_kpi_card(telemetry, "rpm")
+    with r1[3]:
+        render_kpi_card(telemetry, "gear")
+    with r1[4]:
+        render_kpi_card(telemetry, "drs")
+
+    # Row 2: speed chart | throttle-brake chart | tyres, three equal columns.
+    r2 = st.columns([1, 1, 1], gap="medium")
+    with r2[0]:
+        render_speed_chart(st.session_state.speed_history)
+    with r2[1]:
+        render_throttle_chart(
             st.session_state.throttle_history,
             st.session_state.brake_history,
         )
-    with right_col:
+    with r2[2]:
         render_tyres(telemetry)
+
+    if st.session_state.show_terminal:
+        render_attack_terminal()
 
 
 inject_custom_css()

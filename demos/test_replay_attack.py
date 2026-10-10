@@ -11,11 +11,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
 from fake_sender import build_full_packet
 from spoofer import replay_attack
 
-UDP_IP = "127.0.0.1"
-UDP_PORT = 20777
+UDP_IP = DEFAULT_UDP_HOST
+UDP_PORT = DEFAULT_UDP_PORT
 
 # "Capture" a few packets across a braking zone (t=3 to t=4, where speed
 # drops and brake rises per fake_sender.py's sine-wave profile).

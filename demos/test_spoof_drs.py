@@ -12,11 +12,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
 from fake_sender import build_full_packet
 from spoofer import field_modification_attack
 
-UDP_IP = "127.0.0.1"
-UDP_PORT = 20777
+UDP_IP = DEFAULT_UDP_HOST
+UDP_PORT = DEFAULT_UDP_PORT
 
 send_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 

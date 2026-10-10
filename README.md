@@ -1,8 +1,9 @@
+![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
+
 # F1 Telemetry Security Research
 
 > Analysis and exploitation of spoofing vulnerabilities in EA F1's UDP telemetry protocol — with implemented HMAC mitigation and full validation.
 
-![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
 ![Python](https://img.shields.io/badge/Python-3.14-blue)
 ![License](https://img.shields.io/badge/License-Educational-lightgrey)
 
@@ -24,10 +25,8 @@ This project covers the full security research lifecycle:
 
 ## Demo
 
-<!-- TODO: replace YOUR_VIDEO_ID with the real YouTube video ID once the demo video is uploaded -->
-<!-- [![F1 Telemetry Security Research — Live Demo](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID) -->
-
-> Live telemetry dashboard, three spoofing attacks triggered in real time, and HMAC mitigation blocking all three.
+> Demo video coming soon — the dashboard, three live attacks, and HMAC 
+> mitigation will be recorded and linked here.
 
 ---
 
@@ -35,8 +34,7 @@ This project covers the full security research lifecycle:
 
 Full research report (10 chapters): protocol analysis, attack methodology, vulnerability findings, and mitigation recommendations.
 
-<!-- TODO: add the PDF report to docs/ and uncomment this link -->
-<!-- [Read the full report (PDF)](docs/F1_Telemetry_Security_Report.pdf) -->
+> Research report (LaTeX/PDF) — in preparation, to be added shortly.
 
 ---
 
@@ -74,7 +72,7 @@ Validation result: all three spoofing attacks fail against the secured receiver.
 ```
 telemetry_types.py        Shared TelemetryData schema (14 fields)
 mock_data.py              Simulated lap data generator
-parser.py                 Real UDP packet decoder (Header, Car Telemetry, Lap Data, Car Status)
+parser.py                 Real UDP packet decoder (Header, Car Telemetry, Lap Data)
 spoofer.py                Attack implementations (field modification, replay, full injection)
 secure_parser.py          HMAC-verified parser — drop-in replacement for parser.py
 secure_sender.py          Signs packets with HMAC-SHA256 before sending
@@ -87,6 +85,7 @@ tests/                    Pytest unit test suite (10 tests, 0 skips)
 VULNERABILITIES.md        Vulnerability findings with evidence and MITRE ATT&CK mapping
 THREAT_MODEL.md           STRIDE threat model and trust boundary analysis
 docs/                     Research report (PDF)
+screenshots/              Evidence screenshots from live attack demonstrations
 ```
 
 ---
@@ -147,5 +146,5 @@ Educational security research project. Not affiliated with, endorsed by, or conn
 
 ## Author
 
-**Imane Zouine** — 3rd year Cybersecurity & Digital Trust, ENSAJ
+**Imane Zouine** — Engineering Student, Cybersecurity & Digital Trust, ENSAJ  
 GitHub: [ImaneTech](https://github.com/ImaneTech)
