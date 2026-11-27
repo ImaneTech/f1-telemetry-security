@@ -1,6 +1,13 @@
+![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
+
 # F1 Telemetry Security Research
 
-Analysis and exploitation of spoofing vulnerabilities in the EA F1 UDP telemetry protocol, accompanied by an HMAC-SHA256 cryptographic mitigation and validation test suite.
+> Analysis and exploitation of spoofing vulnerabilities in EA F1's UDP telemetry protocol — with implemented HMAC mitigation and full validation.
+
+![Python](https://img.shields.io/badge/Python-3.14-blue)
+![License](https://img.shields.io/badge/License-Educational-lightgrey)
+![Protocol](https://img.shields.io/badge/Protocol-UDP%2020777-red)
+![Security](https://img.shields.io/badge/Mitigation-HMAC--SHA256-brightgreen)
 
 ---
 
