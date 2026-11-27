@@ -6,8 +6,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.14-blue)
 ![License](https://img.shields.io/badge/License-Educational-lightgrey)
-![Protocol](https://img.shields.io/badge/Protocol-UDP%2020777-red)
-![Security](https://img.shields.io/badge/Mitigation-HMAC--SHA256-brightgreen)
+
 
 ---
 
