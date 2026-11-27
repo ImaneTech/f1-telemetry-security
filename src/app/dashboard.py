@@ -22,7 +22,7 @@ from src.core.config import ASSUMED_TRACK_LENGTH_M, DEFAULT_UDP_HOST, DEFAULT_UD
 from src.core.telemetry_types import TelemetryData
 from src.security.spoofer import field_modification_attack, full_injection_attack, replay_attack
 from src.simulation.fake_sender import build_full_packet
-from src.simulation.mock_data import get_latest_telemetry
+from src.simulation.mock_data import get_latest_telemetry, reset_telemetry
 
 # ---------------------------------------------------------------------------
 # Constants & palette
@@ -376,6 +376,12 @@ def inject_custom_css() -> None:
         .st-key-btn_attack_drs button    { background:var(--green) !important; color:#000 !important; border:none !important; }
         .st-key-btn_attack_replay button { background:var(--yellow) !important; color:#000 !important; border:none !important; }
         .st-key-btn_attack_inject button { background:var(--red) !important; color:#fff !important; border:none !important; }
+        .st-key-btn_reset_session button {
+            background:#1c1c24 !important; color:#8C8C99 !important; border:1px solid #2A2A33 !important;
+            font-size:0.75rem !important; margin-top:6px !important; min-height:1.9rem !important;
+            border-radius:0 !important; font-style:italic !important; text-transform:uppercase !important;
+        }
+        .st-key-btn_reset_session button:hover { background:#282834 !important; color:#fff !important; }
         [class*="st-key-btn_attack"] button:hover { filter:brightness(1.15); }
         button:focus-visible { outline:2px solid #fff !important; outline-offset:2px; }
 
@@ -715,6 +721,15 @@ def render_security() -> None:
         if not lines:
             lines.append('<div class="muted">No messages. Run an attack to start the log.</div>')
         st.markdown(_md(head + f'<div class="log">{"".join(lines)}</div>'), unsafe_allow_html=True)
+        if st.button("Reset Session to Lap 1", key="btn_reset_session", width="stretch"):
+            reset_telemetry()
+            st.session_state.speed_history.clear()
+            st.session_state.throttle_history.clear()
+            st.session_state.brake_history.clear()
+            st.session_state.rpm_history.clear()
+            st.session_state.position_history.clear()
+            st.session_state.attack_log.clear()
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------

@@ -219,6 +219,12 @@ class _LapSimulator:
 _simulator = _LapSimulator()
 
 
+def reset_telemetry() -> None:
+    """Reset the lap simulator to Lap 1, 00:00 session time, 0m distance."""
+    global _simulator
+    _simulator = _LapSimulator()
+
+
 def get_latest_telemetry() -> TelemetryData:
     """Return the most recent telemetry snapshot.
 
