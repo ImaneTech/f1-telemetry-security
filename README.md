@@ -11,6 +11,14 @@
 
 ---
 
+## System Architecture
+
+<p align="center">
+  <img src="screenshots/f1_telemetry_security_architecture_clean.svg" width="100%" alt="F1 Telemetry Security Architecture">
+</p>
+
+---
+
 ## Executive Summary
 
 Formula 1 racing simulators and games broadcast real-time telemetry over UDP (port 20777) to external client applications, including driver displays, strategy tools, and broadcast overlays. The standard protocol operates without cryptographic integrity verification or origin authentication.
