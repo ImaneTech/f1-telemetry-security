@@ -10,8 +10,8 @@ import socket
 import struct
 import threading
 
-from config import DEFAULT_UDP_PORT
-from telemetry_types import TelemetryData
+from src.core.config import DEFAULT_UDP_PORT
+from src.core.telemetry_types import TelemetryData
 
 # Packet IDs (m_packet_id in the header)
 PACKET_ID_MOTION = 0

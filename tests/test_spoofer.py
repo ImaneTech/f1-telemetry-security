@@ -13,10 +13,10 @@ from unittest.mock import patch
 
 import pytest
 
-from fake_sender import build_car_telemetry, build_empty_car_telemetry, build_header
-from parser import parse_car_telemetry_packet
-from spoofer import field_modification_attack, full_injection_attack, replay_attack
-from telemetry_types import TelemetryData
+from src.core.parser import parse_car_telemetry_packet
+from src.core.telemetry_types import TelemetryData
+from src.security.spoofer import field_modification_attack, full_injection_attack, replay_attack
+from src.simulation.fake_sender import build_car_telemetry, build_empty_car_telemetry, build_header
 
 _MAX_CARS = 22
 
@@ -73,7 +73,7 @@ def test_full_injection_attack_produces_parseable_packet() -> None:
         tyre_temp_rl=140.0, tyre_temp_rr=140.0,
     )
 
-    with patch("spoofer.socket.socket") as mock_socket_cls:
+    with patch("src.security.spoofer.socket.socket") as mock_socket_cls:
         mock_sock = mock_socket_cls.return_value
         full_injection_attack("127.0.0.1", 20777, fake_data)
 
@@ -99,7 +99,7 @@ def test_replay_attack_sends_correct_packet() -> None:
     listener required (socket and sleep are mocked)."""
     packets = [b"packet-one", b"packet-two", b"packet-three"]
 
-    with patch("spoofer.socket.socket") as mock_socket_cls, patch("spoofer.time.sleep"):
+    with patch("src.security.spoofer.socket.socket") as mock_socket_cls, patch("src.security.spoofer.time.sleep"):
         mock_sock = mock_socket_cls.return_value
         replay_attack(packets, "127.0.0.1", 20777)
 

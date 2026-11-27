@@ -11,9 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
-from fake_sender import build_full_packet
-from spoofer import replay_attack
+from src.core.config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
+from src.security.spoofer import replay_attack
+from src.simulation.fake_sender import build_full_packet
 
 UDP_IP = DEFAULT_UDP_HOST
 UDP_PORT = DEFAULT_UDP_PORT

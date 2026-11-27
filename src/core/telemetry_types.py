@@ -38,3 +38,4 @@ class TelemetryData:
     lap_distance: float = 0.0  # metres travelled since the start of the current lap
     session_time: str = "00:00"  # pre-formatted, e.g. "05:42"
     track_name: str = ""
+    driver_name: str = ""  # e.g. "Max Verstappen"

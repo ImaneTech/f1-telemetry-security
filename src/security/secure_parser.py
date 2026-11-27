@@ -22,8 +22,8 @@ import socket
 import struct
 import threading
 
-from config import DEFAULT_UDP_PORT
-from parser import (
+from src.core.config import DEFAULT_UDP_PORT
+from src.core.parser import (
     PACKET_ID_CAR_TELEMETRY,
     PACKET_ID_LAP_DATA,
     _format_lap_time,
@@ -31,7 +31,7 @@ from parser import (
     parse_lap_data_packet,
     parse_packet_header,
 )
-from telemetry_types import TelemetryData
+from src.core.telemetry_types import TelemetryData
 
 SHARED_KEY = b"f1-telemetry-secret-key-2025"
 _SIGNATURE_SIZE = 32

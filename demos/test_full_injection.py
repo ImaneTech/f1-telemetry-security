@@ -10,9 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
-from spoofer import full_injection_attack
-from telemetry_types import TelemetryData
+from src.core.config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
+from src.core.telemetry_types import TelemetryData
+from src.security.spoofer import full_injection_attack
 
 UDP_IP = DEFAULT_UDP_HOST
 UDP_PORT = DEFAULT_UDP_PORT

@@ -16,8 +16,8 @@ import socket
 import struct
 import time
 
-from parser import _CAR_TELEMETRY_SIZE, _HEADER_SIZE, parse_packet_header
-from telemetry_types import TelemetryData
+from src.core.parser import _CAR_TELEMETRY_SIZE, _HEADER_SIZE, parse_packet_header
+from src.core.telemetry_types import TelemetryData
 
 # Byte offset of m_drs within one car's 60-byte CarTelemetryData block.
 # See _CAR_TELEMETRY_FORMAT in parser.py: speed(2) + throttle/steer/brake(12)

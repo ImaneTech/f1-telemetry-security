@@ -1,150 +1,164 @@
-![Tests](https://github.com/ImaneTech/f1-telemetry-security/actions/workflows/tests.yml/badge.svg)
-
 # F1 Telemetry Security Research
 
-> Analysis and exploitation of spoofing vulnerabilities in EA F1's UDP telemetry protocol — with implemented HMAC mitigation and full validation.
-
-![Python](https://img.shields.io/badge/Python-3.14-blue)
-![License](https://img.shields.io/badge/License-Educational-lightgrey)
+Analysis and exploitation of spoofing vulnerabilities in the EA F1 UDP telemetry protocol, accompanied by an HMAC-SHA256 cryptographic mitigation and validation test suite.
 
 ---
 
-## Overview
+## Executive Summary
 
-EA F1 games broadcast real-time car telemetry over UDP — speed, RPM, DRS status, tyre temperatures, lap times — to any application listening on port 20777. This protocol, widely used by the community for dashboards and streaming overlays, includes no authentication or integrity verification of any kind.
+Formula 1 racing simulators and games broadcast real-time telemetry over UDP (port 20777) to external client applications, including driver displays, strategy tools, and broadcast overlays. The standard protocol operates without cryptographic integrity verification or origin authentication.
 
-This project covers the full security research lifecycle:
-
-- Protocol analysis and binary parsing from the official EA F1 25 specification
-- Live telemetry dashboard with track position map and interactive attack control panel
-- Three spoofing attacks demonstrated end-to-end against a live dashboard
-- HMAC-SHA256 mitigation implemented, tested, and validated against all three attacks
-- Automated test suite (10 tests), GitHub Actions CI, and structured vulnerability documentation
-
----
-
-## Demo
-
-> Demo video coming soon — the dashboard, three live attacks, and HMAC 
-> mitigation will be recorded and linked here.
+This project implements:
+- Specification-accurate binary decoding of EA F1 UDP packets (Car Telemetry, Lap Data, and Header structures).
+- An interactive broadcast-style security monitoring dashboard built on Streamlit with an authentic Silverstone Circuit GPS tracker.
+- End-to-end demonstration of three network attacks: Field Modification (CWE-20), Packet Replay (CAPEC-24), and Full Packet Injection (CWE-306).
+- A backwards-compatible HMAC-SHA256 signature verification mitigation that neutralizes all three attack vectors with negligible latency overhead.
+- An automated unit test suite verifying parser robustness, binary tampering logic, and mitigation integrity.
 
 ---
 
-## Report
+## Demonstration Video
 
-Full research report (10 chapters): protocol analysis, attack methodology, vulnerability findings, and mitigation recommendations.
+[![F1 Telemetry Security Lab Demo](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
-> Research report (LaTeX/PDF) — in preparation, to be added shortly.
-
----
-
-## Vulnerability Findings
-
-| Finding | Severity | Result |
-|---|---|---|
-| Field Modification | High | Single-byte DRS tamper accepted with no validation |
-| Replay Attack | Medium | Stale packets accepted as live, no freshness check |
-| Full Injection | High | Entirely synthetic packet accepted, no authentication |
-| Flood / DoS | Low | Dashboard remained fully responsive under ~32,300 packets/sec |
-
-Full methodology, evidence screenshots, and MITRE ATT&CK mapping: [VULNERABILITIES.md](VULNERABILITIES.md)
-
-Threat model and trust boundary analysis: [THREAT_MODEL.md](THREAT_MODEL.md)
+> Replace `YOUR_VIDEO_ID` with the published YouTube video identifier.
 
 ---
 
-## HMAC Mitigation
+## Vulnerability Analysis
 
-`secure_parser.py` is a drop-in replacement for `parser.py` that verifies a 32-byte HMAC-SHA256 signature on every incoming packet. Packets without a valid signature are rejected before parsing.
+| Vulnerability | Classification | Impact | Result |
+| :--- | :--- | :--- | :--- |
+| **Field Modification** | CWE-20 | Unauthorized state change | Single-byte tamper on DRS status (`m_drs`) accepted without verification |
+| **Packet Replay** | CAPEC-24 | Telemetry spoofing | Stale captured braking frames accepted as live; absence of sequence freshness |
+| **Full Injection** | CWE-306 | System compromise | Synthetic packets accepted without origin validation |
+| **Volumetric Flood** | CWE-400 | Denial of Service | Tested up to ~32,300 packets/sec; dashboard thread remained responsive |
 
-Validation result: all three spoofing attacks fail against the secured receiver.
+The security assessment and attack scenarios correspond to STRIDE threat modeling and MITRE ATT&CK enterprise tactics.
+
+---
+
+## Mitigation: HMAC-SHA256 Verification
+
+To resolve protocol vulnerabilities without requiring stateful TLS handshakes over UDP, an authentication trailer is appended to outgoing packets.
 
 ```
-[secure_parser] REJECTED — invalid or missing HMAC signature (1352 bytes)
-[secure_parser] REJECTED — invalid or missing HMAC signature (1352 bytes)
-[secure_parser] REJECTED — invalid or missing HMAC signature (1352 bytes)
++-------------------------------------------------------+---------------------+
+| Standard F1 UDP Packet Payload (e.g., 1,352 bytes)   | HMAC-SHA256 (32 B)  |
++-------------------------------------------------------+---------------------+
 ```
+
+The secure parser (`secure_parser.py`) enforces cryptographic verification prior to decoding:
+- Packets with missing, altered, or forged signatures are immediately dropped.
+- Tampered packets (e.g. modified DRS bytes or replayed stale packets) fail verification deterministically.
 
 ---
 
-## Project Structure
+## Repository Structure
 
 ```
-telemetry_types.py        Shared TelemetryData schema (14 fields)
-mock_data.py              Simulated lap data generator
-parser.py                 Real UDP packet decoder (Header, Car Telemetry, Lap Data)
-spoofer.py                Attack implementations (field modification, replay, full injection)
-secure_parser.py          HMAC-verified parser — drop-in replacement for parser.py
-secure_sender.py          Signs packets with HMAC-SHA256 before sending
-dashboard.py              Streamlit live dashboard with track map and attack panel
-fake_sender.py            Sends spec-compliant 1352-byte Car Telemetry packets
-config.py                 Shared configuration (host, port, track length)
-demos/                    Standalone attack and mitigation demonstration scripts
-tests/                    Pytest unit test suite (10 tests, 0 skips)
-.github/workflows/        GitHub Actions CI pipeline (pytest on push/PR to main)
-VULNERABILITIES.md        Vulnerability findings with evidence and MITRE ATT&CK mapping
-THREAT_MODEL.md           STRIDE threat model and trust boundary analysis
-docs/                     Research report (PDF)
-screenshots/              Evidence screenshots from live attack demonstrations
+f1-telemetry-security/
+|-- .github/workflows/          Continuous integration test workflows
+|-- demos/                      Standalone attack & mitigation execution scripts
+|-- screenshots/                Visual verification evidence
+|-- tests/                      Automated pytest unit test suite
+|-- src/                        Modular application source packages
+|   |-- app/                    User interface components
+|   |   `-- dashboard.py        Interactive Streamlit telemetry security lab
+|   |-- core/                   Protocol decoding and schemas
+|   |   |-- config.py           Network constants and circuit parameters
+|   |   |-- parser.py           Binary UDP specification packet decoder
+|   |   `-- telemetry_types.py  Data structure schemas
+|   |-- security/               Exploitation and mitigation logic
+|   |   |-- secure_parser.py    HMAC-authenticated secure receiver
+|   |   |-- secure_sender.py    Cryptographic packet signer
+|   |   `-- spoofer.py          Field modification, replay, and injection engines
+|   `-- simulation/             Vehicle dynamics and network broadcast
+|       |-- fake_sender.py      High-frequency UDP telemetry stream broadcaster
+|       `-- mock_data.py        Silverstone driving dynamics engine
+|-- .gitignore                  Git ignore rules
+|-- pyproject.toml              Standard Python packaging & pytest configuration
+|-- requirements.txt            Curated dependencies
+|-- run_tests.ps1               PowerShell automated test runner
+`-- README.md                   Technical documentation
 ```
 
 ---
 
 ## Getting Started
 
-**Requirements:** Python 3.10+
+### Prerequisites
 
-```bash
+- Python 3.10 or higher
+- PowerShell (Windows) or Bash (macOS / Linux)
+
+### Installation
+
+```powershell
 git clone https://github.com/ImaneTech/f1-telemetry-security.git
 cd f1-telemetry-security
 python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
+venv\Scripts\pip install -r requirements.txt
 ```
 
-**Run the dashboard with simulated data:**
+### Running the Live Security Lab
 
-```bash
-python fake_sender.py
-python -m streamlit run dashboard.py
+Open two terminal sessions:
+
+**Session 1: Telemetry Generator**
+```powershell
+venv\Scripts\python.exe -m src.simulation.fake_sender
 ```
 
-**Run the HMAC mitigation demo:**
-
-```bash
-python secure_parser.py
-python demos/test_hmac_mitigation.py
+**Session 2: Dashboard**
+```powershell
+venv\Scripts\python.exe -m streamlit run src/app/dashboard.py
 ```
 
-**Run the test suite:**
+Access the interface in a web browser at `http://localhost:8501`.
 
-```bash
-python -m pytest tests/ -v
+---
+
+## Validation and Testing
+
+### Automated Test Suite
+
+Run the full automated test suite:
+
+```powershell
+venv\Scripts\python.exe -m pytest tests/ -v
+```
+
+Or execute the PowerShell wrapper:
+
+```powershell
+.\run_tests.ps1
+```
+
+### Standalone HMAC Mitigation Verification
+
+To verify that unauthenticated and tampered packets are rejected while signed packets are accepted:
+
+```powershell
+venv\Scripts\python.exe demos\hmac_demo.py
 ```
 
 ---
 
-## Tech Stack
+## Technical Specifications
 
-| Tool | Role |
-|---|---|
-| Python 3 | Primary language |
-| socket / struct | UDP networking and binary decoding |
-| Streamlit | Live dashboard interface |
-| hmac / hashlib | HMAC-SHA256 packet signing and verification |
-| pytest | Automated unit test suite |
-| GitHub Actions | CI pipeline |
-| Wireshark | Raw packet inspection |
+| Component | Implementation |
+| :--- | :--- |
+| **Language** | Python 3.14 |
+| **Protocol** | UDP (Standard port 20777) |
+| **Binary Serialization** | Python `struct` (Little-endian) |
+| **Cryptography** | HMAC-SHA256 (Constant-time comparison via `hmac.compare_digest`) |
+| **User Interface** | Streamlit, SVG vector graphics, HTML5 |
+| **Testing** | Pytest, unittest.mock |
+| **CI/CD** | GitHub Actions |
 
 ---
 
 ## Disclaimer
 
-Educational security research project. Not affiliated with, endorsed by, or connected to EA, Codemasters, or the FIA. All experiments run on localhost with no interaction with EA's servers and no impact on other players. Not intended for use against systems without explicit authorization.
-
----
-
-## Author
-
-**Imane Zouine** — Engineering Student, Cybersecurity & Digital Trust, ENSAJ  
-GitHub: [ImaneTech](https://github.com/ImaneTech)
+This project is an educational security research initiative. It is not affiliated with, endorsed by, or connected to Formula 1, the FIA, Electronic Arts, or Codemasters. All evaluations are conducted in controlled local testing environments.

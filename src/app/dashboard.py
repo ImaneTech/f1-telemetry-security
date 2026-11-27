@@ -18,11 +18,11 @@ from collections import deque
 
 import streamlit as st
 
-from config import ASSUMED_TRACK_LENGTH_M, DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
-from fake_sender import build_full_packet
-from parser import get_latest_telemetry
-from spoofer import field_modification_attack, full_injection_attack, replay_attack
-from telemetry_types import TelemetryData
+from src.core.config import ASSUMED_TRACK_LENGTH_M, DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
+from src.core.telemetry_types import TelemetryData
+from src.security.spoofer import field_modification_attack, full_injection_attack, replay_attack
+from src.simulation.fake_sender import build_full_packet
+from src.simulation.mock_data import get_latest_telemetry
 
 # ---------------------------------------------------------------------------
 # Constants & palette
@@ -60,17 +60,93 @@ _ICON_FLAG = f'<svg {_SVG} width="16" height="16"><path d="M4 15s1-1 4-1 5 2 8 2
 _ICON_SHIELD = f'<svg {_SVG} width="13" height="13"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>'
 
 # ---------------------------------------------------------------------------
-# Track geometry (original circuit, not a real named track)
+# Track geometry — Silverstone Circuit (British Grand Prix)
 # ---------------------------------------------------------------------------
 
-_TRACK_VIEWBOX_W = 400
-_TRACK_VIEWBOX_H = 260
+_TRACK_VIEWBOX_W = 490
+_TRACK_VIEWBOX_H = 320
+
+# Official Silverstone Grand Prix Circuit — Clockwise configuration.
+# Scaled and shifted with generous padding (X: 85 to 445) so all corner names
+# (such as "T4 The Loop") render completely inside the canvas with zero clipping.
+#
+# Layout corresponds directly to the official FIA / F1 2026 track map:
+#   Hamilton Straight (Start/Finish) -> Abbey (T1) -> Farm (T2) ->
+#   Village (T3) -> The Loop (T4) -> Aintree (T5) -> Wellington Straight ->
+#   Brooklands (T6) -> Luffield (T7) -> Woodcote (T8) -> National Pit Straight ->
+#   Copse (T9) -> Maggotts (T10-T11) -> Becketts (T12-T13) -> Chapel (T14) ->
+#   Hangar Straight -> Stowe (T15) -> Vale (T16-T17) -> Club (T18).
 _CIRCUIT_PATH = (
-    "M 60,210 L 60,75 Q 60,45 90,45 L 200,45 L 240,75 L 280,45 L 340,45 "
-    "Q 370,45 370,75 L 370,135 Q 370,155 350,155 L 300,155 Q 280,155 280,175 "
-    "L 280,195 Q 280,215 260,215 L 180,215 L 160,185 L 130,215 Z"
+    # Hamilton Straight (Start / Finish at x=205, y=242)
+    "M 205,242 "
+    "L 175,245 "
+    # Turn 1: Abbey (high-speed right sweep)
+    "Q 156,248 146,241 "
+    # Turn 2: Farm Curve (left sweep)
+    "Q 134,231 124,216 "
+    # Turn 3: Village (heavy braking, tight right)
+    "Q 110,198 104,188 "
+    # Turn 4: The Loop (slow hairpin left)
+    "Q 82,172 86,156 "
+    "Q 92,142 110,148 "
+    # Turn 5: Aintree (accelerating onto Wellington)
+    "Q 124,152 143,146 "
+    # Wellington Straight (DRS Zone 1, heading NE)
+    "L 223,114 "
+    # Turn 6: Brooklands (left curve into the arena)
+    "Q 246,102 254,91 "
+    # Turn 7: Luffield (long sweeping right hairpin carousel)
+    "Q 262,76 276,74 "
+    "Q 293,74 298,88 "
+    # Turn 8: Woodcote (fast sweep right onto National Pits Straight)
+    "Q 304,104 322,110 "
+    # National Straight towards Copse
+    "L 380,114 "
+    # Turn 9: Copse (legendary 290 km/h high-speed right)
+    "Q 416,116 430,132 "
+    # Maggotts-Becketts-Chapel Esses complex (Turns 10 to 14)
+    # Turns 10-11: Maggotts (fast left-right flick)
+    "Q 444,148 432,160 "
+    # Turns 12-13: Becketts (fast left-right succession)
+    "Q 414,172 424,184 "
+    # Turn 14: Chapel (flat-out left onto Hangar Straight)
+    "Q 420,200 393,210 "
+    # Hangar Straight (DRS Zone 2, top speed ~330 km/h heading SW)
+    "L 320,258 "
+    # Turn 15: Stowe (critical heavy stop right turn)
+    "Q 292,278 280,272 "
+    # Turns 16-17: Vale (braking into chicane left-right)
+    "Q 266,264 256,251 "
+    # Turn 18: Club (double apex right onto Hamilton Straight)
+    "Q 242,234 226,238 "
+    "L 205,242 Z"
 )
-_TRACK_SAMPLE_COUNT = 200
+
+# Realistic Silverstone Pit Lane (inside Hamilton Straight across the Wing pit complex)
+# Pit entry peels off inside of Club exit (x=240, y=242), runs parallel along the garage line,
+# and blends back onto track at Abbey approach (x=160, y=253).
+_PITLANE_PATH = (
+    "M 238,244 "
+    "Q 224,250 205,250 "
+    "L 185,251 "
+    "Q 170,252 160,247"
+)
+
+_TRACK_SAMPLE_COUNT = 240
+
+# Key corner annotations with clean offsets and generous padding so nothing is cut off
+_CORNER_LABELS = [
+    {"num": "1", "name": "Abbey", "x": 152, "y": 246, "anchor": "end", "dx": -8, "dy": 15},
+    {"num": "3", "name": "Village", "x": 108, "y": 194, "anchor": "end", "dx": -10, "dy": -2},
+    {"num": "4", "name": "The Loop", "x": 84, "y": 156, "anchor": "end", "dx": -12, "dy": 2},
+    {"num": "6", "name": "Brooklands", "x": 246, "y": 102, "anchor": "end", "dx": -10, "dy": -10},
+    {"num": "7", "name": "Luffield", "x": 276, "y": 74, "anchor": "middle", "dx": 0, "dy": -14},
+    {"num": "9", "name": "Copse", "x": 422, "y": 120, "anchor": "start", "dx": 10, "dy": -10},
+    {"num": "11", "name": "Maggotts", "x": 440, "y": 150, "anchor": "start", "dx": 12, "dy": 0},
+    {"num": "13", "name": "Becketts", "x": 420, "y": 180, "anchor": "start", "dx": 12, "dy": 0},
+    {"num": "15", "name": "Stowe", "x": 288, "y": 276, "anchor": "start", "dx": 10, "dy": 14},
+    {"num": "18", "name": "Club", "x": 234, "y": 236, "anchor": "middle", "dx": 4, "dy": -14},
+]
 
 
 def _md(html: str) -> str:
@@ -365,7 +441,8 @@ def _log(message: str) -> None:
 # ---------------------------------------------------------------------------
 
 def render_header(t: TelemetryData) -> None:
-    track = t.track_name or "Autodromo Nazionale Monza"
+    track = t.track_name or "Silverstone Circuit"
+    driver = t.driver_name or "—"
     st.markdown(
         _md(f"""
         <div class="bar">
@@ -379,6 +456,7 @@ def render_header(t: TelemetryData) -> None:
             <div class="chips">
                 <span class="chip live"><i class="dot"></i>UDP {TARGET_PORT}</span>
                 <span class="chip">{track}</span>
+                <span class="chip">🏎 <b>{driver}</b></span>
                 <span class="chip">LAP <b>{t.lap_number}</b></span>
                 <span class="chip">SESSION <b>{t.session_time}</b></span>
                 <span class="chip ok">{_ICON_SHIELD} HMAC READY</span>
@@ -400,9 +478,25 @@ def _render_map(t: TelemetryData) -> None:
     for n, col in enumerate(SECTOR_COLORS):
         on = n == sector
         sectors += (
-            f'<path d="{_track_sector_path(n / 3, (n + 1) / 3)}" stroke="{col}" stroke-width="{5 if on else 3}" '
+            f'<path d="{_track_sector_path(n / 3, (n + 1) / 3)}" stroke="{col}" stroke-width="{6 if on else 3.5}" '
             f'opacity="{1 if on else 0.4}" stroke-linecap="round" stroke-linejoin="round"/>'
         )
+
+    # Corner labels and turn badges (SVG text & pill backgrounds)
+    corner_elements = []
+    for c in _CORNER_LABELS:
+        cx, cy = c["x"], c["y"]
+        tx, ty = cx + c["dx"], cy + c["dy"]
+        corner_elements.append(
+            f'<g class="track-corner">'
+            f'<circle cx="{cx}" cy="{cy}" r="3" fill="#5A5A6E" opacity="0.8"/>'
+            f'<text x="{tx}" y="{ty}" fill="#8E8E9E" font-size="8" font-weight="700" '
+            f'font-style="italic" text-anchor="{c["anchor"]}">'
+            f'<tspan fill="#E10600" font-weight="900">T{c["num"]}</tspan> {c["name"]}'
+            f'</text>'
+            f'</g>'
+        )
+    corners_svg = "".join(corner_elements)
 
     trail = list(st.session_state.position_history)
     dots = "".join(
@@ -411,12 +505,32 @@ def _render_map(t: TelemetryData) -> None:
     )
     svg = (
         f'<svg class="map" viewBox="0 0 {_TRACK_VIEWBOX_W} {_TRACK_VIEWBOX_H}" fill="none">'
-        f'<path d="{_CIRCUIT_PATH}" stroke="#1d1d25" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>'
-        f'<path d="{_CIRCUIT_PATH}" stroke="#000" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>'
+        # Pitlane path (FIA pit complex along Hamilton Straight)
+        f'<path d="{_PITLANE_PATH}" stroke="#101015" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<path d="{_PITLANE_PATH}" stroke="#2B2B38" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<path d="{_PITLANE_PATH}" stroke="#525266" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>'
+        # Pit entry / exit labels
+        + '<text x="238" y="258" fill="#6B6B80" font-size="6.5" font-weight="700" font-style="italic" text-anchor="middle">PIT ENTRY</text>'
+        + '<text x="160" y="260" fill="#6B6B80" font-size="6.5" font-weight="700" font-style="italic" text-anchor="middle">PIT EXIT</text>'
+        # Outer runoff & track border glow
+        + f'<path d="{_CIRCUIT_PATH}" stroke="#16161D" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<path d="{_CIRCUIT_PATH}" stroke="#22222E" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>'
+        # Asphalt surface
+        f'<path d="{_CIRCUIT_PATH}" stroke="#0E0E12" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>'
+        # Racing line / sector colors
         + sectors
-        + f'<line x1="49" y1="210" x2="71" y2="210" stroke="#fff" stroke-width="3" stroke-dasharray="3 3"/>'
+        # Checkered start/finish line (High-detail 2-row checkerboard pattern)
+        + '<g class="sf-line">'
+        + '<line x1="205" y1="230" x2="205" y2="254" stroke="#000000" stroke-width="4.5"/>'
+        + '<line x1="203.5" y1="230" x2="203.5" y2="254" stroke="#FFFFFF" stroke-width="1.8" stroke-dasharray="2.8 2.8"/>'
+        + '<line x1="206.5" y1="231.4" x2="206.5" y2="255.4" stroke="#FFFFFF" stroke-width="1.8" stroke-dasharray="2.8 2.8"/>'
+        + '<rect x="195" y="218" width="20" height="10" rx="2" fill="#E10600" opacity="0.95"/>'
+        + '<text x="205" y="225.5" fill="#FFFFFF" font-size="7" font-weight="900" font-style="italic" text-anchor="middle">S/F</text>'
+        + '</g>'
+        # Corner names and turn numbers
+        + corners_svg
         + dots
-        + f'<circle class="ping" cx="{mx:.1f}" cy="{my:.1f}" r="7" fill="{car}"/>'
+        + f'<circle class="ping" cx="{mx:.1f}" cy="{my:.1f}" r="8" fill="{car}"/>'
         f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="5.5" fill="{car}" stroke="#000" stroke-width="2"/>'
         "</svg>"
     )
@@ -426,11 +540,11 @@ def _render_map(t: TelemetryData) -> None:
     )
     st.markdown(
         _md(f"""
-        {_head("Circuit", chips)}
+        {_head("SILVERSTONE CIRCUIT", chips)}
         <div class="mcol">
             {svg}
             <div class="pedal" style="grid-template-columns:44px 1fr 44px"><span>LAP</span><div class="meter"><b style="width:{frac * 100:.0f}%;background:{SECTOR_COLORS[sector]}"></b></div><em>{frac * 100:.0f}%</em></div>
-            <div class="row"><span>DISTANCE INTO LAP</span><b>{t.lap_distance:,.0f} m</b></div>
+            <div class="row"><span>DISTANCE INTO LAP (5,891 m)</span><b>{t.lap_distance:,.0f} m</b></div>
         </div>
         """),
         unsafe_allow_html=True,
@@ -622,7 +736,7 @@ if "position_history" not in st.session_state or st.session_state.position_histo
     st.session_state.position_history = deque(maxlen=TRAIL_LEN)
 
 
-@st.fragment(run_every="1s")
+@st.fragment(run_every="250ms")
 def live_dashboard() -> None:
     telemetry = get_latest_telemetry()
 

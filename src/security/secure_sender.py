@@ -15,7 +15,7 @@ import hmac
 import socket
 import time
 
-from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
+from src.core.config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
 from fake_sender import build_full_packet
 
 SHARED_KEY = b"f1-telemetry-secret-key-2025"

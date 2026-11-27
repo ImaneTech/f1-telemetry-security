@@ -11,7 +11,7 @@ import socket
 import struct
 import time
 
-from config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
+from src.core.config import DEFAULT_UDP_HOST, DEFAULT_UDP_PORT
 
 UDP_IP = DEFAULT_UDP_HOST
 UDP_PORT = DEFAULT_UDP_PORT
@@ -113,12 +113,13 @@ def main():
     frame_id = 0
     print(f"Sending Car Telemetry packets to {UDP_IP}:{UDP_PORT} ...")
     while True:
-        t = time.monotonic() - start
+        # 3.0x speed multiplier: quick smooth animation for recordings
+        t = (time.monotonic() - start) * 3.0
         packet = build_full_packet(t, frame_id)
         sock.sendto(packet, (UDP_IP, UDP_PORT))
         print(f"Sent packet: {len(packet)} bytes, frame {frame_id}")
         frame_id += 1
-        time.sleep(0.5)
+        time.sleep(0.15)
 
 
 if __name__ == "__main__":

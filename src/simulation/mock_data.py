@@ -14,7 +14,7 @@ import random
 import time
 from typing import TypedDict
 
-from telemetry_types import TelemetryData
+from src.core.telemetry_types import TelemetryData
 
 
 class TyreTemps(TypedDict):
@@ -36,25 +36,26 @@ def _format_lap_time(seconds: float) -> str:
     return f"{int(minutes)}:{secs:06.3f}"
 
 
-# A simplified single-lap profile: (duration_s, target_speed_kmh,
-# target_throttle_pct, target_brake_pct, is_straight). Zones are walked in
-# order and looped to simulate consecutive laps. Straights are where DRS can
-# open; corners carry braking and partial throttle. Total duration is tuned
-# to a plausible ~80s lap.
+# Silverstone Grand Prix Circuit — British GP lap profile (5.891 km).
+# (duration_s, target_speed_kmh, target_throttle_pct, target_brake_pct, is_straight)
+# High-speed flow circuit with legendary complexes: Maggotts/Becketts, Stowe, Abbey, Copse.
+# Lap time approx ~88 s, top speed ~330 km/h on Hangar Straight.
 _ZONES: list[tuple[float, float, float, float, bool]] = [
-    (16.0, 330.0, 100.0, 0.0, True),  # Start/finish straight (DRS)
-    (3.5, 110.0, 0.0, 100.0, False),  # Heavy braking, Turn 1
-    (5.0, 95.0, 30.0, 0.0, False),  # Turn 1-2 chicane
-    (4.0, 150.0, 70.0, 0.0, False),  # Exit acceleration
-    (9.0, 290.0, 100.0, 0.0, True),  # Back straight (DRS)
-    (3.0, 120.0, 0.0, 95.0, False),  # Braking zone
-    (6.0, 105.0, 40.0, 0.0, False),  # Hairpin
-    (7.0, 240.0, 100.0, 0.0, True),  # Short straight
-    (2.5, 130.0, 0.0, 90.0, False),  # Braking
-    (5.5, 115.0, 45.0, 0.0, False),  # Medium corner
-    (10.0, 310.0, 100.0, 0.0, True),  # Long DRS straight to finish
-    (3.2, 100.0, 0.0, 100.0, False),  # Final chicane braking
-    (4.0, 90.0, 35.0, 0.0, False),  # Final chicane
+    (6.5,  305.0, 100.0, 0.0,   True),   # Hamilton Straight — Start/Finish
+    (3.5,  280.0, 85.0,  0.0,   False),  # T1-T2 Abbey & Farm (high-speed right sweep)
+    (3.0,  105.0, 0.0,   95.0,  False),  # T3 Village (heavy stop, tight right)
+    (3.5,  85.0,  35.0,  0.0,   False),  # T4 The Loop (slow hairpin left)
+    (2.5,  180.0, 80.0,  0.0,   False),  # T5 Aintree (accelerating onto Wellington)
+    (7.0,  315.0, 100.0, 0.0,   True),   # Wellington Straight — DRS zone 1
+    (3.5,  140.0, 0.0,   85.0,  False),  # T6 Brooklands (braking into arena)
+    (4.5,  110.0, 45.0,  10.0,  False),  # T7 Luffield (long carousel) & T8 Woodcote
+    (4.0,  290.0, 100.0, 0.0,   True),   # National Pits Straight towards Copse
+    (3.0,  285.0, 90.0,  0.0,   False),  # T9 Copse (high-speed right, 280+ km/h)
+    (6.5,  260.0, 75.0,  20.0,  False),  # T10-T14 Maggotts, Becketts & Chapel S-curves
+    (8.0,  330.0, 100.0, 0.0,   True),   # Hangar Straight — DRS zone 2 (max speed)
+    (3.5,  190.0, 0.0,   90.0,  False),  # T15 Stowe (hard right turn)
+    (3.5,  100.0, 20.0,  70.0,  False),  # T16-T17 Vale (chicane)
+    (4.0,  190.0, 80.0,  0.0,   False),  # T18 Club (double apex right onto Hamilton Straight)
 ]
 
 _SPEED_SMOOTH_RATE = 0.9  # how quickly speed approaches its zone target
@@ -167,7 +168,9 @@ class _LapSimulator:
 
     def _tick(self) -> None:
         now = time.monotonic()
-        dt = min(now - self._last_wall_time, _MAX_STEP_DT)
+        # 3.0x speed multiplier: A full Silverstone lap completes in ~28 seconds instead of 88s
+        # Perfect for recording a fast, action-packed 3 to 5-minute demo video!
+        dt = min(now - self._last_wall_time, _MAX_STEP_DT) * 3.0
         self._last_wall_time = now
         if dt > 0:
             self._advance(dt)
@@ -208,7 +211,8 @@ class _LapSimulator:
             lap_number=self._lap_number,
             lap_distance=round(self._lap_distance, 1),
             session_time=_format_clock(self._session_time),
-            track_name="Monza Circuit",
+            track_name="Silverstone Circuit",
+            driver_name="Lewis Hamilton",
         )
 
 

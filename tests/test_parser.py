@@ -13,8 +13,8 @@ import struct
 
 import pytest
 
-from fake_sender import build_car_telemetry, build_empty_car_telemetry, build_header
-from parser import parse_car_telemetry_packet, parse_packet_header
+from src.core.parser import parse_car_telemetry_packet, parse_packet_header
+from src.simulation.fake_sender import build_car_telemetry, build_empty_car_telemetry, build_header
 
 _MAX_CARS = 22
 _PLAYER_CAR_INDEX = 0  # fixed by fake_sender.build_header
