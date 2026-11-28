@@ -33,9 +33,7 @@ This project implements:
 
 ## Demonstration Video
 
-[![F1 Telemetry Security Lab Demo](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
-
-> Replace `YOUR_VIDEO_ID` with the published YouTube video identifier.
+[![F1 Telemetry Security Lab Demo](https://img.youtube.com/vi/dygsFvBsxAA/maxresdefault.jpg)](https://www.youtube.com/watch?v=dygsFvBsxAA)
 
 ---
 
